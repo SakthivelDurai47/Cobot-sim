@@ -14,6 +14,13 @@ def main() -> None:
     # Diagnostics can be run via separate scripts if needed.
 
     app = QApplication(sys.argv)
+    # apply a cohesive dark/futuristic style sheet and other global UI tweaks
+    try:
+        # ui_utils may not be available in tests, guard import
+        from ui_utils import apply_global_style
+        apply_global_style(app)
+    except ImportError:
+        pass
     # allow optional override of DOF via environment variable for experimentation
     import os
     dof_count = int(os.getenv("ROBOT_DOF", "2"))

@@ -1,7 +1,5 @@
 # Analytics module — session metrics (units, units/hour, cost).
 
-import time
-
 # Cost constants (dollars per hour)
 HUMAN_HOURLY_WAGE = 25.0
 ROBOT_OPERATIONAL_COST = 5.0
@@ -24,29 +22,59 @@ def cost_per_part(hourly_rate: float, units_per_hour: float) -> float:
 
 
 class SessionAnalytics:
-    """Tracks completed units and computes units per hour. Not part of robot logic."""
+    """Tracks completed units and computes units per hour using simulation time.
+
+    Earlier the implementation relied on ``time.monotonic()`` which meant
+    the reported UPH depended on wall-clock time and even when the simulation
+    was paused or running slowly the value would jitter wildly.  That
+    behaviour led to the statistics labels in the GUI appearing to "randomly
+    increase" and generally felt unstable.
+
+    The new version accumulates elapsed simulation time via ``update(dt)`` and
+    behaves similarly to :class:`ManualWorker`, so the rates are deterministic
+    and tied directly to the virtual clock used by the rest of the system.
+    """
 
     def __init__(self):
-        self.start_time: float | None = None
+        # elapsed simulation time in seconds since the last ``start_session``
+        self.elapsed_time: float = 0.0
         self.completed_units: int = 0
+        # flag used by GUI to know whether we should accumulate time
+        self.running: bool = False
 
     def start_session(self) -> None:
-        """Start a new session (reset clock and count)."""
-        self.start_time = time.monotonic()
+        """Reset counters and begin a new timing interval."""
+        self.elapsed_time = 0.0
         self.completed_units = 0
+        self.running = True
+
+    def stop_session(self) -> None:
+        """Stop accumulating time; useful when mission ends."""
+        self.running = False
+
+    def update(self, dt: float) -> None:
+        """Advance the internal clock by ``dt`` seconds (simulation time).
+
+        The GUI calls this once per frame whenever analytics are active so
+        that ``get_units_per_hour`` returns a stable rate independent of
+        wall-clock jitter.
+        """
+        if self.running:
+            self.elapsed_time += dt
 
     def increment_unit(self) -> None:
-        """Call when robot completes PLACE dwell (one unit)."""
+        """Call when robot completes a unit (equivalent to ManualWorker)."""
         self.completed_units += 1
 
     def get_units_per_hour(self) -> float:
-        """Units per hour = completed_units / elapsed_hours. Returns 0 if no elapsed time."""
-        if self.start_time is None:
+        """Units per hour = completed_units / elapsed_hours.
+
+        Returns ``0`` if the elapsed time is zero or analytics haven't been
+        started yet.
+        """
+        if self.elapsed_time <= 0:
             return 0.0
-        elapsed = time.monotonic() - self.start_time
-        if elapsed <= 0:
-            return 0.0
-        return self.completed_units / (elapsed / 3600.0)
+        return self.completed_units / (self.elapsed_time / 3600.0)
 
 
 class FinancialModel:

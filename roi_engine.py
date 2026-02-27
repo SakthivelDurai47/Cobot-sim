@@ -22,14 +22,14 @@ class AssumptionSet:
     """Configurable business assumptions for ROI calculation"""
     
     # Labor costs
-    labor_hourly_wage: float = 25.0          # $/hour typical SME wage
+    labor_hourly_wage: float = 25.0          # ₹/hour typical SME wage
     labor_burden_rate: float = 0.35          # 35% overhead (benefits, payroll tax, etc.)
     
     # Cobot costs
-    robot_purchase_price: float = 45000.0    # $ upfront (includes gripper, etc.)
-    robot_installation_cost: float = 5000.0  # $ integration, programming, training
-    robot_annual_maintenance: float = 2000.0 # $/year (preventive maintenance, calibration)
-    robot_annual_electricity: float = 1500.0 # $/year (power consumption)
+    robot_purchase_price: float = 45000.0    # ₹ upfront (includes gripper, etc.)
+    robot_installation_cost: float = 5000.0  # ₹ integration, programming, training
+    robot_annual_maintenance: float = 2000.0 # ₹/year (preventive maintenance, calibration)
+    robot_annual_electricity: float = 1500.0 # ₹/year (power consumption)
     robot_replacement_year: Optional[int] = None  # Year to replace (None = never)
     
     # Operating assumptions
@@ -68,7 +68,7 @@ class MetricsSnapshot:
     timestamp: float                 # Elapsed seconds in simulation
     robot_units_completed: int
     robot_uph: float                 # Units per hour
-    robot_cost_per_part: float       # $/part
+    robot_cost_per_part: float       # ₹/part
     robot_avg_safety_slowdown: float # Current speed factor
     
     manual_units_completed: int
@@ -120,7 +120,7 @@ class ROIResult:
     
     def __repr__(self):
         return (f"ROIResult(payback={self.payback_months:.1f}mo, "
-                f"5yr_savings=${self.five_year_net_savings:,.0f}, "
+                f"5yr_savings=₹{self.five_year_net_savings:,.0f}, "
                 f"feasibility={self.feasibility.value})")
 
 
@@ -171,7 +171,7 @@ class ROIEngine:
             safety_slowdown: Speed factor (0.5 = 50% slowdown, 1.0 = no slowdown)
         
         Returns:
-            Total annual cost in dollars
+            Total annual cost in rupees
         """
         # Initial investment (amortized over analysis horizon)
         upfront_cost = (self.assumptions.robot_purchase_price + 
@@ -259,7 +259,7 @@ class ROIEngine:
             discount_rate: Discount rate (e.g., 0.10 for 10%)
         
         Returns:
-            NPV in dollars
+            NPV in rupees
         """
         # Initial investment (negative cash flow)
         initial_investment = (self.assumptions.robot_purchase_price + 
@@ -316,19 +316,19 @@ class ROIEngine:
         if roi_result.feasibility == FeasibilityRating.HIGHLY_RECOMMENDED:
             lines.append("✅ INVESTMENT RECOMMENDED WITH HIGH CONFIDENCE")
             lines.append(f"   • Payback period only {roi_result.payback_months:.1f} months")
-            lines.append(f"   • Save ${roi_result.five_year_net_savings:,.0f} over 5 years")
+            lines.append(f"   • Save ₹{roi_result.five_year_net_savings:,.0f} over 5 years")
             lines.append(f"   • {roi_result.five_year_roi_percentage:.0f}% ROI")
         
         elif roi_result.feasibility == FeasibilityRating.RECOMMENDED:
             lines.append("✅ INVESTMENT RECOMMENDED")
             lines.append(f"   • Payback in {roi_result.payback_months:.1f} months")
-            lines.append(f"   • Expected profit: ${roi_result.five_year_net_savings:,.0f}")
+            lines.append(f"   • Expected profit: ₹{roi_result.five_year_net_savings:,.0f}")
             lines.append(f"   • Strong business case at {roi_result.five_year_roi_percentage:.0f}% ROI")
         
         elif roi_result.feasibility == FeasibilityRating.MARGINAL:
             lines.append("⚠️  MARGINAL CASE - Requires careful evaluation")
             lines.append(f"   • Break-even in {roi_result.payback_months:.1f} months")
-            lines.append(f"   • Limited profit margin: ${roi_result.five_year_net_savings:,.0f}")
+            lines.append(f"   • Limited profit margin: ₹{roi_result.five_year_net_savings:,.0f}")
             lines.append(f"   • Consider non-financial factors (safety, quality, flexibility)")
         
         elif roi_result.feasibility == FeasibilityRating.NOT_RECOMMENDED:
@@ -343,12 +343,12 @@ class ROIEngine:
                 lines.append("   • No payback within analysis horizon")
             else:
                 lines.append(f"   • Payback period: {roi_result.payback_months:.0f}+ months")
-            lines.append(f"   • Negative 5-year return: -${abs(roi_result.five_year_net_savings):,.0f}")
+            lines.append(f"   • Negative 5-year return: -₹{abs(roi_result.five_year_net_savings):,.0f}")
             lines.append("   • Reexamine task suitability or assumptions")
         
         # Add per-part economics insight
         if roi_result.cost_savings_per_part > 0:
-            lines.append(f"   • Cost reduction: ${roi_result.cost_savings_per_part:.2f}/part ({roi_result.cost_improvement_percentage:.1f}%)")
+            lines.append(f"   • Cost reduction: ₹{roi_result.cost_savings_per_part:.2f}/part ({roi_result.cost_improvement_percentage:.1f}%)")
         
         return "\n".join(lines)
     
@@ -532,15 +532,15 @@ if __name__ == "__main__":
     print(f"\nFeasibility Rating: {result.feasibility.value}")
     print(f"Confidence Score: {result.confidence_score:.0f}%")
     print(f"\n{result.decision_rationale}")
-    print(f"\nAnnual Manual Cost: ${result.annual_manual_labor_cost:,.2f}")
-    print(f"Annual Robot Cost: ${result.annual_robot_total_cost:,.2f}")
-    print(f"Annual Savings: ${result.annual_savings:,.2f}")
+    print(f"\nAnnual Manual Cost: ₹{result.annual_manual_labor_cost:,.2f}")
+    print(f"Annual Robot Cost: ₹{result.annual_robot_total_cost:,.2f}")
+    print(f"Annual Savings: ₹{result.annual_savings:,.2f}")
     print(f"Payback Period: {result.payback_months:.1f} months ({result.payback_years_float:.2f} years)")
-    print(f"\n5-Year Net Savings: ${result.five_year_net_savings:,.2f}")
+    print(f"\n5-Year Net Savings: ₹{result.five_year_net_savings:,.2f}")
     print(f"5-Year ROI: {result.five_year_roi_percentage:.1f}%")
-    print(f"NPV (5 years, 10% discount): ${result.npv_five_year:,.2f}")
-    print(f"\nCost per Part: ${result.cost_per_part_manual:.2f} (manual) → ${result.cost_per_part_robot:.2f} (robot)")
-    print(f"Savings per Part: ${result.cost_savings_per_part:.2f} ({result.cost_improvement_percentage:.1f}%)")
+    print(f"NPV (5 years, 10% discount): ₹{result.npv_five_year:,.2f}")
+    print(f"\nCost per Part: ₹{result.cost_per_part_manual:.2f} (manual) → ₹{result.cost_per_part_robot:.2f} (robot)")
+    print(f"Savings per Part: ₹{result.cost_savings_per_part:.2f} ({result.cost_improvement_percentage:.1f}%)")
     print(f"\nAnnual Production:")
     print(f"  Manual: {result.annual_units_manual:,.0f} units/year")
     print(f"  Robot (ideal): {result.annual_units_robot_ideal:,.0f} units/year")

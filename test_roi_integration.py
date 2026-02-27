@@ -11,7 +11,7 @@ Tests:
 
 import sys
 from roi_engine import ROIEngine, AssumptionSet, FeasibilityRating
-from roi_report import ROIReportGenerator
+from roi_report import ROIReportGenerator, CURRENCY_SYMBOL
 
 # optional plotting
 try:
@@ -31,11 +31,11 @@ def test_roi_engine_basic():
     # Run analysis with default assumptions
     result = engine.run_full_analysis(safety_slowdown=1.0)
     
-    print(f"✓ Annual Manual Cost: ${result.annual_manual_labor_cost:,.2f}")
-    print(f"✓ Annual Robot Cost: ${result.annual_robot_total_cost:,.2f}")
-    print(f"✓ Annual Savings: ${result.annual_savings:,.2f}")
+    print(f"✓ Annual Manual Cost: {CURRENCY_SYMBOL}{result.annual_manual_labor_cost:,.2f}")
+    print(f"✓ Annual Robot Cost: {CURRENCY_SYMBOL}{result.annual_robot_total_cost:,.2f}")
+    print(f"✓ Annual Savings: {CURRENCY_SYMBOL}{result.annual_savings:,.2f}")
     print(f"✓ Payback Period: {result.payback_months:.1f} months")
-    print(f"✓ 5-Year Savings: ${result.five_year_net_savings:,.2f}")
+    print(f"✓ 5-Year Savings: {CURRENCY_SYMBOL}{result.five_year_net_savings:,.2f}")
     print(f"✓ Feasibility: {result.feasibility.name}")
     print(f"✓ Confidence: {result.confidence_score:.0f}%")
     
@@ -62,14 +62,12 @@ def test_roi_safety_slowdown():
         ("50% Speed (Heavy Safety Zones)", 0.5),
     ]
     
-    print("\n{:<30} {:>15} {:>15} {:>15}".format("Scenario", "Payback (mo)", "Savings ($)", "Feasibility"))
+    print("\n{:<30} {:>15} {:>15} {:>15}".format("Scenario", "Payback (mo)", f"Savings ({CURRENCY_SYMBOL})", "Feasibility"))
     print("-" * 75)
     
     for label, slowdown in scenarios:
         result = engine.run_full_analysis(safety_slowdown=slowdown)
-        print(f"{label:<30} {result.payback_months:>15.1f} ${result.annual_savings:>14,.0f} {result.feasibility.name:>15}")
-    
-    print("\n✅ TEST 2 PASSED: Safety slowdown impact calculated correctly\n")
+        print(f"{label:<30} {result.payback_months:>15.1f} {CURRENCY_SYMBOL}{result.annual_savings:>14,.0f} {result.feasibility.name:>15}")
 
 
 def test_scenario_analysis():
@@ -81,11 +79,11 @@ def test_scenario_analysis():
     engine = ROIEngine()
     scenarios = engine.scenario_analysis()
     
-    print("\n{:<25} {:>15} {:>15} {:>20}".format("Scenario", "Payback (mo)", "5-Yr Profit ($)", "Recommendation"))
+    print("\n{:<25} {:>15} {:>15} {:>20}".format("Scenario", "Payback (mo)", f"5-Yr Profit ({CURRENCY_SYMBOL})", "Recommendation"))
     print("-" * 80)
     
     for name, result in scenarios.items():
-        print(f"{name:<25} {result.payback_months:>15.1f} ${result.five_year_net_savings:>14,.0f} {result.feasibility.name:>20}")
+        print(f"{name:<25} {result.payback_months:>15.1f} {CURRENCY_SYMBOL}{result.five_year_net_savings:>14,.0f} {result.feasibility.name:>20}")
     
     # Check for scenario keys
     assert len(scenarios) == 3, "Should have 3 scenarios"
@@ -126,7 +124,7 @@ def test_roi_report_generation():
         print(f"✓ Report contains '{section}' section")
     
     # Verify numeric values are present
-    assert "$" in report_text, "Report should contain cost values"
+    assert CURRENCY_SYMBOL in report_text, "Report should contain cost values"
     assert "months" in report_text, "Report should contain payback timeframe"
     # Ensure the decision rationale text appears (contains the recommendation)
     rationale_first_line = result.decision_rationale.splitlines()[0]
@@ -155,7 +153,7 @@ def test_assumption_validation():
     
     # Test modification
     assumptions.labor_hourly_wage = 25.0
-    print(f"✓ Assumption modification works: wage = ${assumptions.labor_hourly_wage}")
+    print(f"✓ Assumption modification works: wage = {CURRENCY_SYMBOL}{assumptions.labor_hourly_wage}")
     
     # Test range constraints
     engine = ROIEngine()
@@ -195,7 +193,7 @@ def test_feasibility_classification():
         
         # Verify feasibility rating matches expectation
         rating_name = result.feasibility.name.replace("_", " ")
-        print(f"${robot_cost/1000:.0f}k + ${annual_savings/1000:.0f}k save/yr  {rating_name:>20}")
+        print(f"{CURRENCY_SYMBOL}{robot_cost/1000:.0f}k + {CURRENCY_SYMBOL}{annual_savings/1000:.0f}k save/yr  {rating_name:>20}")
     
     print("\n✅ TEST 6 PASSED: Feasibility classification logic is correct\n")
 

@@ -26,18 +26,26 @@ print("="*70)
 robot = Robot(dof_count=2, link_lengths=[250, 250])
 task_engine = TaskEngine()
 
+# build a simple fake layout that contains the necessary element types
+fake_layout = {
+    "worktable_1": {"type": "WORKTABLE", "x": 0.0, "y": 0.0},
+    "conveyor_1": {"type": "CONVEYOR", "x": 100.0, "y": 0.0},
+    "cnc_1": {"type": "CNC", "x": 200.0, "y": 0.0},
+}
+
 # Load a template
-current_task = task_engine.load_template('pick_and_place')
+current_task = task_engine.load_template(
+    'pick_and_place', layout_state=fake_layout, robot_base=(0,0)
+)
 assert current_task is not None, "Failed to load pick_and_place template"
 print(f"  ✓ Loaded template: {current_task.waypoints[0].__class__.__name__} tasks")
 print(f"  ✓ Waypoints: {len(current_task.waypoints)}")
 
 # Load into robot
-robot.load_task_mode(current_task)
-assert len(robot.task_queue) == len(current_task.waypoints), "Task queue size mismatch"
+robot.load_task_mode(current_task, fake_layout)
 assert robot.state == "MOVING", f"Robot should be in MOVING state, got {robot.state}"
 assert robot._cycle_start_time == 0.0, "Cycle start time should be initialized to 0"
-print(f"  ✓ Robot loaded task: {len(robot.task_queue)} waypoints")
+print(f"  ✓ Robot loaded task: {len(current_task.waypoints)} waypoints")
 print(f"  ✓ Robot state: {robot.state}")
 print(f"  ✓ Cycle start time initialized: {robot._cycle_start_time}")
 
@@ -117,12 +125,37 @@ print("="*70)
 
 templates_tested = []
 for template_name in TASK_TEMPLATES.keys():
-    new_task = task_engine.load_template(template_name)
-    robot.load_task_mode(new_task)
+    new_task = task_engine.load_template(template_name, layout_state=fake_layout, robot_base=(0,0))
+    robot.load_task_mode(new_task, fake_layout)
     templates_tested.append(template_name)
-    print(f"  ✓ Switched to {template_name}: {len(robot.task_queue)} waypoints")
+    print(f"  ✓ Switched to {template_name}: {len(new_task.waypoints)} waypoints")
 
 assert len(templates_tested) == len(TASK_TEMPLATES), "Should test all templates"
+
+# ------------------------------------------------------------------
+# TEST 5a: Unreachable and missing-element behaviour
+# ------------------------------------------------------------------
+print("\n" + "="*70)
+print("TEST 5a: UNREACHABLE / MISSING ELEMENT HANDLING")
+print("="*70)
+
+# missing element should trigger an error on load
+bad_task = Task("Bad Task")
+bad_task.add_waypoint(Waypoint("nonexistent", "PICK"))
+try:
+    robot.load_task_mode(bad_task, fake_layout)
+    assert False, "Loading task with missing element should raise"
+except ValueError as exc:
+    print(f"  ✓ Detected missing layout element: {exc}")
+
+# element that exists but is outside reach should set robot state
+fake_layout["far_1"] = {"type": "WORKTABLE", "x": 5000.0, "y": 0.0}
+far_task = Task("Far Task")
+far_task.add_waypoint(Waypoint("far_1", "PICK"))
+robot.load_task_mode(far_task, fake_layout)
+assert robot.state == "UNREACHABLE_TARGET", f"Expected UNREACHABLE_TARGET, got {robot.state}"
+print("  ✓ Robot entered UNREACHABLE_TARGET for out-of-reach waypoint")
+
 
 # TEST 6: Metrics update simulation (simulating _update_task_metrics)
 print("\n" + "="*70)
@@ -136,7 +169,7 @@ def _update_task_metrics():
     
     avg_cycle = task_engine.get_avg_cycle_time()
     throughput = task_engine.get_throughput()
-    utilization = task_engine.get_utilization(safety_factor=robot.current_speed_scale)
+    utilization = task_engine.get_utilization(safety_factor=robot.current_speed_scale, layout_state=fake_layout)
     
     metrics = {
         'cycle_time': f"{avg_cycle:.2f} s" if avg_cycle > 0 else "— s",
@@ -162,7 +195,7 @@ def logged_callback():
     callback_log.append(('on_unit_completed', robot._last_cycle_time))
 
 robot.on_unit_completed = logged_callback
-robot.load_task_mode(task_engine.load_template('machine_tending'))
+robot.load_task_mode(task_engine.load_template('machine_tending', layout_state=fake_layout, robot_base=(0,0)), fake_layout)
 
 # Run just enough to complete one cycle
 for _ in range(5000):

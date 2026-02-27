@@ -7,13 +7,19 @@ from task import Task, TaskEngine, Waypoint
 robot = Robot(dof_count=2, link_lengths=[150, 150])
 task_engine = TaskEngine()
 
-current_task = task_engine.load_template('pick_and_place')
-robot.load_task_mode(current_task)
+# use simple fake layout so the template can bind to element ids
+fake_layout = {
+    "worktable_1": {"type": "WORKTABLE", "x": 0.0, "y": 0.0},
+    "conveyor_1": {"type": "CONVEYOR", "x": 100.0, "y": 0.0},
+}
+current_task = task_engine.load_template('pick_and_place', layout_state=fake_layout, robot_base=(0,0))
+robot.load_task_mode(current_task, fake_layout)
 
-print(f"Task queue: {robot.task_queue}")
+print(f"Current task waypoints: {[wp.target_id for wp in current_task.waypoints]}")
 print(f"Initial state: {robot.state}")
 print(f"Initial position: theta1={robot.theta1:.3f}, theta2={robot.theta2:.3f}")
-print(f"Target: {robot.task_queue[0]}")
+# target will be resolved at runtime from layout
+print(f"Target id: {current_task.waypoints[0].target_id}")
 
 # Step a few times to see what happens
 dt = 1.0 / 60.0

@@ -32,19 +32,19 @@ def test_2_annual_manual_cost():
     print("\nTEST 2: Annual Manual Cost Calculation")
     fm = FinancialModel()
     
-    # Scenario: Manual worker at $0.05/part, 500 UPH
+    # Scenario: Manual worker at ₹0.05/part, 500 UPH
     cost_per_part_manual = 0.05
     manual_uph = 500.0
     
     annual_manual = fm.annual_manual_cost(cost_per_part_manual, manual_uph)
     
     # Expected: 500 UPH × 8 hours × 2 shifts × 260 days = 2,080,000 units
-    # Cost: 2,080,000 × $0.05 = $104,000
+    # Cost: 2,080,000 × ₹0.05 = ₹104,000
     expected = 2_080_000 * 0.05
     
     assert abs(annual_manual - expected) < 0.01, \
         f"Annual manual cost mismatch: got {annual_manual}, expected {expected}"
-    print(f"✓ Annual Manual Cost: ${annual_manual:,.2f}")
+    print(f"✓ Annual Manual Cost: ₹{annual_manual:,.2f}")
     print("✓ TEST 2 PASSED")
 
 
@@ -53,7 +53,7 @@ def test_3_annual_robot_cost():
     print("\nTEST 3: Annual Robot Cost Calculation")
     fm = FinancialModel()
     
-    # Scenario: Robot at $0.01/part, 500 UPH, safety_factor=1.0 (ideal)
+    # Scenario: Robot at ₹0.01/part, 500 UPH, safety_factor=1.0 (ideal)
     cost_per_part_robot = 0.01
     robot_uph = 500.0
     safety_factor = 1.0
@@ -61,12 +61,12 @@ def test_3_annual_robot_cost():
     annual_robot = fm.annual_robot_cost(cost_per_part_robot, robot_uph, safety_factor)
     
     # Expected: 500 UPH × 8 hours × 3 shifts × 260 days = 3,120,000 units
-    # Cost: 3,120,000 × $0.01 = $31,200
+    # Cost: 3,120,000 × ₹0.01 = ₹31,200
     expected = 3_120_000 * 0.01
     
     assert abs(annual_robot - expected) < 0.01, \
         f"Annual robot cost mismatch: got {annual_robot}, expected {expected}"
-    print(f"✓ Annual Robot Cost (no slowdown): ${annual_robot:,.2f}")
+    print(f"✓ Annual Robot Cost (no slowdown): ₹{annual_robot:,.2f}")
     
     # With safety slowdown (50%)
     safety_factor_50 = 0.5
@@ -75,7 +75,7 @@ def test_3_annual_robot_cost():
     
     assert abs(annual_robot_slow - expected_slow) < 0.01, \
         f"Annual robot cost with slowdown mismatch"
-    print(f"✓ Annual Robot Cost (50% slowdown): ${annual_robot_slow:,.2f}")
+    print(f"✓ Annual Robot Cost (50% slowdown): ₹{annual_robot_slow:,.2f}")
     print("✓ TEST 3 PASSED")
 
 
@@ -85,8 +85,8 @@ def test_4_payback_period_ideal():
     fm = FinancialModel()
     
     # Ideal scenario: strong savings
-    manual_annual = 104_000  # $104k/year
-    robot_annual = 31_200    # $31.2k/year
+    manual_annual = 104_000  # ₹104k/year
+    robot_annual = 31_200    # ₹31.2k/year
     
     payback_months = fm.calculate_payback_months(manual_annual, robot_annual)
     
@@ -107,13 +107,13 @@ def test_5_payback_period_slowdown():
     fm = FinancialModel()
     
     # In the current model, robot cost scales with adjusted UPH.
-    # Scenario: Robot at 500 UPH, cost $0.01/part
+    # Scenario: Robot at 500 UPH, cost ₹0.01/part
     # When safety factor = 1.0 (ideal): full productivity
     # When safety factor = 0.5 (50% zone time): reduced to 250 UPH
     
-    manual_cost = cost_per_part(HUMAN_HOURLY_WAGE, 500.0)  # $0.05/part
-    robot_cost = cost_per_part(ROBOT_OPERATIONAL_COST, 500.0)  # $0.01/part
-    manual_annual = fm.annual_manual_cost(manual_cost, 500.0)  # $104,000
+    manual_cost = cost_per_part(HUMAN_HOURLY_WAGE, 500.0)  # ₹0.05/part
+    robot_cost = cost_per_part(ROBOT_OPERATIONAL_COST, 500.0)  # ₹0.01/part
+    manual_annual = fm.annual_manual_cost(manual_cost, 500.0)  # ₹104,000
     
     # Without safety slowdown (safety_factor = 1.0)
     robot_annual_ideal = fm.annual_robot_cost(robot_cost, 500.0, 1.0)
@@ -130,8 +130,8 @@ def test_5_payback_period_slowdown():
     assert robot_annual_slow < robot_annual_ideal, "Robot annual cost should decrease with slowdown in this model"
     assert payback_slow < payback_ideal, "Payback improves (decreases) when production cost decreases"
     
-    print(f"✓ Without slowdown: Robot annual ${robot_annual_ideal:,.0f}, Payback {payback_ideal:.1f} months")
-    print(f"✓ With 50% slowdown: Robot annual ${robot_annual_slow:,.0f}, Payback {payback_slow:.1f} months")
+    print(f"✓ Without slowdown: Robot annual ₹{robot_annual_ideal:,.0f}, Payback {payback_ideal:.1f} months")
+    print(f"✓ With 50% slowdown: Robot annual ₹{robot_annual_slow:,.0f}, Payback {payback_slow:.1f} months")
     print(f"  Note: Model shows improved payback due to reduced production units.")
     print(f"  (In real world, robot operating cost is fixed/hourly, so payback would worsen.)")
     print("✓ TEST 5 PASSED")
@@ -181,7 +181,7 @@ def test_7_five_year_savings():
     assert abs(five_year_net - expected) < 0.01, \
         f"5-year savings mismatch: got {five_year_net}, expected {expected}"
     assert five_year_net > 0, "5-year savings should be positive in ideal case"
-    print(f"✓ 5-Year Net Savings: ${five_year_net:,.2f}")
+    print(f"✓ 5-Year Net Savings: ₹{five_year_net:,.2f}")
     print("✓ TEST 7 PASSED")
 
 
@@ -217,7 +217,7 @@ def test_8_roi_comparison_matrix():
             feasibility = "RED"
         
         payback_str = f"{payback:.1f}m" if payback != float("inf") else "∞"
-        print(f"  {manual_uph:3.0f}  | ${manual_annual:8,.0f} | ${robot_annual:8,.0f} | ${annual_savings:13,.0f} | {payback_str:7s} | {feasibility}")
+        print(f"  {manual_uph:3.0f}  | ₹{manual_annual:8,.0f} | ₹{robot_annual:8,.0f} | ₹{annual_savings:13,.0f} | {payback_str:7s} | {feasibility}")
     
     print("✓ TEST 8 PASSED")
 
@@ -245,7 +245,7 @@ def test_9_edge_cases():
     # Very small savings
     payback = fm.calculate_payback_months(50_100, 50_000)
     assert payback > 1000, "Tiny savings should have huge payback"
-    print(f"✓ Tiny savings ($100/year) → Payback {payback:.0f} months")
+    print(f"✓ Tiny savings (₹100/year) → Payback {payback:.0f} months")
     
     print("✓ TEST 9 PASSED")
 
@@ -280,7 +280,7 @@ def test_10_safety_factor_impact():
         
         safety_pct = safety_factor * 100
         payback_str = f"{payback:.1f}m" if payback != float("inf") else "∞"
-        print(f"  {safety_pct:5.0f}%          | ${robot_annual:11,.0f} | ${annual_savings:13,.0f} | {payback_str:7s} | {indicator}")
+        print(f"  {safety_pct:5.0f}%          | ₹{robot_annual:11,.0f} | ₹{annual_savings:13,.0f} | {payback_str:7s} | {indicator}")
     
     print("\n✓ ROI correctly degrades as safety factor decreases")
     print("✓ TEST 10 PASSED")

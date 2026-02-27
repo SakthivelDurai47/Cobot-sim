@@ -10,6 +10,7 @@ from PyQt6.QtWidgets import (
     QGraphicsSimpleTextItem,
     QGraphicsLineItem,
     QGraphicsItem,
+    QGraphicsDropShadowEffect,
     QWidget,
     QVBoxLayout,
     QHBoxLayout,
@@ -27,9 +28,13 @@ from PyQt6.QtWidgets import (
     QMessageBox,
     QScrollArea,
     QSplitter,
+    QGraphicsDropShadowEffect,
 )
-from PyQt6.QtCore import Qt, QRectF, QTimer
+from PyQt6.QtCore import Qt, QRectF, QTimer, QVariantAnimation, QEvent
 from PyQt6.QtGui import QPainter, QPen, QColor, QBrush, QTransform, QPainterPath
+
+# animated buttons and styling
+from ui_utils import AnimatedButton
 import numpy as np
 
 from robot import Robot
@@ -40,7 +45,7 @@ from analytics import SessionAnalytics, HUMAN_HOURLY_WAGE, ROBOT_OPERATIONAL_COS
 from worker import ManualWorker
 from task import Task, TaskEngine, TASK_TEMPLATES, Waypoint
 from roi_engine import ROIEngine, AssumptionSet
-from roi_report import ROIReportGenerator
+from roi_report import ROIReportGenerator, CURRENCY_SYMBOL
 from roi_dialog import ROIConfigDialog
 
 # Safety zone radii (mm) for visualization — now imported from safety module for consistency
@@ -66,7 +71,7 @@ SCENE_HALF = SCENE_SIZE // 2
 
 
 class FactoryScene(QGraphicsScene):
-    """2D top-down workspace. sceneRect centered at (0,0), 2000x2000. Supports drag-drop."""
+    """2D top-down workspace. sceneRect centered at (0,0), 2000x2000."""
 
     def __init__(self, parent=None, robot=None):
         super().__init__(
@@ -75,22 +80,36 @@ class FactoryScene(QGraphicsScene):
             parent=parent,
         )
         self._robot = robot
-        self._on_element_dropped = None  # Callback when element is dropped
+        self._pending_element_type: str | None = None
+        self._place_callback: callable | None = None
 
     def set_robot(self, robot) -> None:
         """Set the robot used for click-to-target (IK)."""
         self._robot = robot
 
-    def set_element_dropped_callback(self, callback: callable) -> None:
-        """Register callback for when element is dropped. Callback(element_type, x, y)."""
-        self._on_element_dropped = callback
+    def set_place_callback(self, callback: callable) -> None:
+        """Register a callback used for both drop-to-place and click-to-place."""
+        self._place_callback = callback
+
+    def set_pending_element_type(self, element_type: str | None) -> None:
+        """Enable click-to-place mode for the given element type."""
+        self._pending_element_type = element_type
 
     def handle_palette_drop(self, element_type: str, x: float, y: float) -> None:
-        """Public helper for views to forward drops from the layout palette."""
-        if callable(self._on_element_dropped):
-            self._on_element_dropped(element_type, x, y)
+        """Place an element when dropped from the palette."""
+        if callable(self._place_callback):
+            self._place_callback(element_type, x, y)
 
     def mousePressEvent(self, event):
+        # Click-to-place mode: user selected an element type in the palette, then clicks the scene
+        if event.button() == Qt.MouseButton.LeftButton and self._pending_element_type:
+            pos = event.scenePos()
+            if callable(self._place_callback):
+                self._place_callback(self._pending_element_type, pos.x(), pos.y())
+            self._pending_element_type = None
+            event.accept()
+            return
+
         # When scene gets the event, no item accepted it (e.g. click on safety zones or empty grid)
         if event.button() == Qt.MouseButton.LeftButton and self._robot is not None:
             pos = event.scenePos()
@@ -132,6 +151,15 @@ class DraggableItem(QGraphicsRectItem):
         self.setFlag(QGraphicsItem.GraphicsItemFlag.ItemIsMovable, True)
         self.setFlag(QGraphicsItem.GraphicsItemFlag.ItemIsSelectable, True)
         self.setFlag(QGraphicsItem.GraphicsItemFlag.ItemSendsGeometryChanges, True)
+        # subtle hover glow effect to make items feel interactive
+        self.setAcceptHoverEvents(True)
+        glow = QGraphicsDropShadowEffect()
+        glow.setBlurRadius(20)
+        glow.setColor(QColor(0, 255, 255, 80))  # cyan glow
+        glow.setOffset(0)
+        self._glow = glow
+        self.setGraphicsEffect(glow)
+        self._glow.setEnabled(False)
         self._drag_start = None
         self._on_double_click = on_double_click
 
@@ -156,6 +184,14 @@ class DraggableItem(QGraphicsRectItem):
             self._on_double_click(self)
         super().mouseDoubleClickEvent(event)
 
+    def hoverEnterEvent(self, event):
+        self._glow.setEnabled(True)
+        super().hoverEnterEvent(event)
+
+    def hoverLeaveEvent(self, event):
+        self._glow.setEnabled(False)
+        super().hoverLeaveEvent(event)
+
 
 class DraggableCircleItem(QGraphicsEllipseItem):
     """Circle item that can be dragged. Same drag behavior as DraggableItem."""
@@ -166,6 +202,14 @@ class DraggableCircleItem(QGraphicsEllipseItem):
         self.setFlag(QGraphicsItem.GraphicsItemFlag.ItemIsMovable, True)
         self.setFlag(QGraphicsItem.GraphicsItemFlag.ItemIsSelectable, True)
         self.setFlag(QGraphicsItem.GraphicsItemFlag.ItemSendsGeometryChanges, True)
+        self.setAcceptHoverEvents(True)
+        glow = QGraphicsDropShadowEffect()
+        glow.setBlurRadius(20)
+        glow.setColor(QColor(0, 255, 255, 80))
+        glow.setOffset(0)
+        self._glow = glow
+        self.setGraphicsEffect(glow)
+        self._glow.setEnabled(False)
         self._drag_start = None
         self._on_double_click = on_double_click
 
@@ -189,13 +233,25 @@ class DraggableCircleItem(QGraphicsEllipseItem):
             self._on_double_click(self)
         super().mouseDoubleClickEvent(event)
 
+    def hoverEnterEvent(self, event):
+        self._glow.setEnabled(True)
+        super().hoverEnterEvent(event)
+
+    def hoverLeaveEvent(self, event):
+        self._glow.setEnabled(False)
+        super().hoverLeaveEvent(event)
+
 
 class FactoryView(QGraphicsView):
-    """Graphics view that accepts drag-and-drop from the layout palette."""
+    """Graphics view for the factory floor visualization with zoom support."""
 
     def __init__(self, scene: QGraphicsScene, parent=None):
         super().__init__(scene, parent)
-        # Enable drag-and-drop on the viewport so QDragManager has a valid target.
+        self._zoom_level = 1.0
+        self._min_zoom = 0.5
+        self._max_zoom = 3.0
+        self._zoom_step = 1.1  # 10% per zoom
+        # Enable palette drag-and-drop into the factory workspace.
         self.setAcceptDrops(True)
 
     def dragEnterEvent(self, event):
@@ -213,7 +269,6 @@ class FactoryView(QGraphicsView):
     def dropEvent(self, event):
         if event.mimeData().hasText():
             element_type = event.mimeData().text()
-            # Map drop position into scene coordinates
             pos = self.mapToScene(event.position().toPoint())
             scene = self.scene()
             if isinstance(scene, FactoryScene):
@@ -221,6 +276,54 @@ class FactoryView(QGraphicsView):
             event.acceptProposedAction()
         else:
             super().dropEvent(event)
+
+    def wheelEvent(self, event) -> None:
+        """Handle mouse wheel zoom: scroll up to zoom in, scroll down to zoom out."""
+        if event.angleDelta().y() > 0:
+            # Scroll up: zoom in
+            self.zoom_in()
+        else:
+            # Scroll down: zoom out
+            self.zoom_out()
+        event.accept()
+
+    def keyPressEvent(self, event) -> None:
+        """Handle keyboard zoom: + to zoom in, - to zoom out, 0 to reset."""
+        if event.key() == Qt.Key.Key_Plus or event.key() == Qt.Key.Key_Equal:
+            self.zoom_in()
+            event.accept()
+        elif event.key() == Qt.Key.Key_Minus:
+            self.zoom_out()
+            event.accept()
+        elif event.key() == Qt.Key.Key_0:
+            self.zoom_reset()
+            event.accept()
+        else:
+            super().keyPressEvent(event)
+
+    def zoom_in(self) -> None:
+        """Zoom in by the zoom step factor."""
+        new_zoom = self._zoom_level * self._zoom_step
+        if new_zoom <= self._max_zoom:
+            self._zoom_level = new_zoom
+            self.scale(self._zoom_step, self._zoom_step)
+
+    def zoom_out(self) -> None:
+        """Zoom out by the zoom step factor."""
+        new_zoom = self._zoom_level / self._zoom_step
+        if new_zoom >= self._min_zoom:
+            self._zoom_level = new_zoom
+            self.scale(1.0 / self._zoom_step, 1.0 / self._zoom_step)
+
+    def zoom_reset(self) -> None:
+        """Reset zoom to 1.0 (100%)."""
+        scale_factor = 1.0 / self._zoom_level
+        self._zoom_level = 1.0
+        self.scale(scale_factor, scale_factor)
+
+    def get_zoom_level(self) -> float:
+        """Return current zoom level (1.0 = 100%)."""
+        return self._zoom_level
 
 
 class HumanProxy(DraggableCircleItem):
@@ -259,6 +362,8 @@ def create_robot_base_item(center_x: float, center_y: float, radius: float = 40)
     # Ellipse rect so center is at item origin for child arm coords
     item.setRect(-radius, -radius, 2 * radius, 2 * radius)
     lbl = QGraphicsSimpleTextItem("Robot Base", item)
+    # Fix mirrored text by ignoring transformations
+    lbl.setFlag(QGraphicsSimpleTextItem.GraphicsItemFlag.ItemIgnoresTransformations)
     lbl.setPos(-lbl.boundingRect().width() / 2, -lbl.boundingRect().height() / 2)
     return item
 
@@ -279,6 +384,8 @@ def create_worktable_item(x: float, y: float, w: float = 200, h: float = 80, on_
     item.setBrush(QBrush(QColor(200, 200, 220)))
     item.setPen(QPen(QColor(120, 120, 160), 2))
     lbl = QGraphicsSimpleTextItem("Worktable", item)
+    # Fix mirrored text by ignoring transformations
+    lbl.setFlag(QGraphicsSimpleTextItem.GraphicsItemFlag.ItemIgnoresTransformations)
     lbl.setPos(w / 2 - lbl.boundingRect().width() / 2, h / 2 - lbl.boundingRect().height() / 2)
     item.setZValue(Z_VALUE_DRAGGABLES)
     return item
@@ -289,6 +396,8 @@ def create_conveyor_item(x: float, y: float, w: float = 300, h: float = 40, on_d
     item.setBrush(QBrush(QColor(120, 80, 40)))
     item.setPen(QPen(QColor(80, 50, 20), 2))
     lbl = QGraphicsSimpleTextItem("Conveyor", item)
+    # Fix mirrored text by ignoring transformations
+    lbl.setFlag(QGraphicsSimpleTextItem.GraphicsItemFlag.ItemIgnoresTransformations)
     lbl.setPos(w / 2 - lbl.boundingRect().width() / 2, h / 2 - lbl.boundingRect().height() / 2)
     item.setZValue(Z_VALUE_DRAGGABLES)
     return item
@@ -299,6 +408,8 @@ def create_cnc_item(x: float, y: float, w: float = 160, h: float = 120, on_doubl
     item.setBrush(QBrush(QColor(70, 130, 180)))
     item.setPen(QPen(QColor(50, 100, 150), 2))
     lbl = QGraphicsSimpleTextItem("CNC", item)
+    # Fix mirrored text by ignoring transformations
+    lbl.setFlag(QGraphicsSimpleTextItem.GraphicsItemFlag.ItemIgnoresTransformations)
     lbl.setPos(w / 2 - lbl.boundingRect().width() / 2, h / 2 - lbl.boundingRect().height() / 2)
     item.setZValue(Z_VALUE_DRAGGABLES)
     return item
@@ -409,8 +520,8 @@ class RobotConfigDialog(QDialog):
         
         # Buttons
         btn_layout = QHBoxLayout()
-        apply_btn = QPushButton("Apply")
-        cancel_btn = QPushButton("Cancel")
+        apply_btn = AnimatedButton("Apply")
+        cancel_btn = AnimatedButton("Cancel")
         apply_btn.clicked.connect(self._apply_changes)
         cancel_btn.clicked.connect(self.reject)
         btn_layout.addWidget(apply_btn)
@@ -502,48 +613,59 @@ class TaskEditDialog(QDialog):
         """Refresh waypoint display"""
         self._waypoint_list.clear()
         for i, wp in enumerate(self._task.waypoints):
-            text = f"{i}: {wp.label or f'({wp.x:.0f}, {wp.y:.0f})'} [{wp.action}] ({wp.dwell_time:.1f}s)"
+            tid = wp.target_id or f"({wp.x:.0f},{wp.y:.0f})"
+            text = f"{i}: {wp.label or tid} [{wp.action}] ({wp.dwell_time:.1f}s)"
             self._waypoint_list.addItem(text)
     
     def _edit_waypoint(self):
-        """Edit selected waypoint"""
+        """Edit selected waypoint (choose a new target id, dwell, label)."""
         idx = self._waypoint_list.currentRow()
         if idx < 0:
             QMessageBox.warning(self, "Edit", "Select a waypoint first")
             return
-        
         wp = self._task.waypoints[idx]
-        
-        # Simple dialog for editing waypoint
-        x, ok = QInputDialog.getDouble(self, "Edit X", "X position (mm):", wp.x, -1000, 1000, 0)
-        if not ok:
+        parent_window = self.parent()
+
+        # choose new target id from layout elements if available
+        ids = list(getattr(parent_window, '_layout_state', {}).keys())
+        if ids:
+            current = wp.target_id if wp.target_id in ids else ids[0]
+            target, ok = QInputDialog.getItem(self, "Edit Target", "Target element:", ids, ids.index(current) if current in ids else 0, False)
+            if not ok:
+                return
+        else:
+            QMessageBox.warning(self, "Edit", "No layout elements available; cannot set target.")
             return
-        
-        y, ok = QInputDialog.getDouble(self, "Edit Y", "Y position (mm):", wp.y, -1000, 1000, 0)
-        if not ok:
-            return
-        
+
         dwell, ok = QInputDialog.getDouble(self, "Edit Dwell", "Dwell time (s):", wp.dwell_time, 0, 10, 1)
         if not ok:
             return
-        
+
         label, ok = QInputDialog.getText(self, "Edit Label", "Waypoint label:", text=wp.label)
         if not ok:
             return
-        
-        self._task.update_waypoint(idx, x, y, dwell, label)
+
+        self._task.update_waypoint(idx, target_id=target, dwell_time=dwell, label=label)
         self._update_waypoint_list()
     
     def _add_waypoint(self):
-        """Add new waypoint"""
-        x, ok = QInputDialog.getDouble(self, "New Waypoint", "X position (mm):", 0, -1000, 1000, 0)
+        """Add new waypoint by selecting a layout element"""
+        parent_window = self.parent()
+        ids = list(getattr(parent_window, '_layout_state', {}).keys())
+        if not ids:
+            QMessageBox.warning(self, "Add", "No layout elements defined – add some first.")
+            return
+        target, ok = QInputDialog.getItem(self, "New Waypoint", "Target element:", ids, 0, False)
         if not ok:
             return
-        y, ok = QInputDialog.getDouble(self, "New Waypoint", "Y position (mm):", 0, -1000, 1000, 0)
-        if not ok:
-            return
-        
-        self._task.add_waypoint(Waypoint(x, y, "MOVE", 0.5, f"Waypoint {len(self._task.waypoints)}"))
+        self._task.add_waypoint(
+            Waypoint(
+                target,
+                action="MOVE",
+                dwell_time=0.5,
+                label=f"Waypoint {len(self._task.waypoints)}",
+            )
+        )
         self._update_waypoint_list()
     
     def _remove_waypoint(self):
@@ -619,6 +741,7 @@ class MainWindow(QMainWindow):
                 self._robot.theta1 = 0.3
                 self._robot.theta2 = 0.5
         self._scene = FactoryScene(self, robot=self._robot)
+        self._scene.set_place_callback(self._place_element_at)
         self._view = FactoryView(self._scene, self)
         self._view.setRenderHint(QPainter.RenderHint.Antialiasing, True)
         self._view.setRenderHint(QPainter.RenderHint.SmoothPixmapTransform, True)
@@ -671,21 +794,21 @@ class MainWindow(QMainWindow):
         # Robot metrics
         self._units_label = QLabel("Robot — Units Completed: 0")
         self._uph_label = QLabel("Robot — Units per Hour: 0")
-        self._cost_label = QLabel("Robot — Cost per Part: $0.00")
+        self._cost_label = QLabel(f"Robot — Cost per Part: {CURRENCY_SYMBOL}0.00")
         ctrl_layout.addWidget(self._units_label)
         ctrl_layout.addWidget(self._uph_label)
         ctrl_layout.addWidget(self._cost_label)
         
         # Comparison mode toggle
         self._comparison_mode = False
-        self._comparison_toggle = QPushButton("Enable Comparison Mode")
+        self._comparison_toggle = AnimatedButton("Enable Comparison Mode")
         self._comparison_toggle.clicked.connect(self._on_toggle_comparison)
         ctrl_layout.addWidget(self._comparison_toggle)
         
         # Manual metrics (hidden initially)
         self._manual_units_label = QLabel("Manual — Units Completed: 0")
         self._manual_uph_label = QLabel("Manual — Units per Hour: 0")
-        self._manual_cost_label = QLabel("Manual — Cost per Part: $0.00")
+        self._manual_cost_label = QLabel(f"Manual — Cost per Part: {CURRENCY_SYMBOL}0.00")
         self._manual_units_label.setVisible(False)
         self._manual_uph_label.setVisible(False)
         self._manual_cost_label.setVisible(False)
@@ -699,15 +822,15 @@ class MainWindow(QMainWindow):
         roi_title.setStyleSheet("font-weight: bold; font-size: 11px; color: #333;")
         ctrl_layout.addWidget(roi_title)
         self._roi_visible = False
-        self._roi_toggle_btn = QPushButton("Show ROI Details")
+        self._roi_toggle_btn = AnimatedButton("Show ROI Details")
         self._roi_toggle_btn.clicked.connect(self._on_toggle_roi)
         ctrl_layout.addWidget(self._roi_toggle_btn)
         
-        self._annual_manual_cost_label = QLabel("Annual Manual Cost: $0.00")
-        self._annual_robot_cost_label = QLabel("Annual Robot Cost: $0.00")
-        self._annual_savings_label = QLabel("Annual Savings: $0.00")
+        self._annual_manual_cost_label = QLabel(f"Annual Manual Cost: {CURRENCY_SYMBOL}0.00")
+        self._annual_robot_cost_label = QLabel(f"Annual Robot Cost: {CURRENCY_SYMBOL}0.00")
+        self._annual_savings_label = QLabel(f"Annual Savings: {CURRENCY_SYMBOL}0.00")
         self._payback_label = QLabel("Payback Period: ∞ months")
-        self._five_year_label = QLabel("5-Year Net Savings: $0.00")
+        self._five_year_label = QLabel(f"5-Year Net Savings: {CURRENCY_SYMBOL}0.00")
         self._feasibility_label = QLabel("Feasibility: —")
         self._feasibility_label.setStyleSheet("font-weight: bold; color: #666;")
         for lbl in [
@@ -722,7 +845,7 @@ class MainWindow(QMainWindow):
             lbl.setVisible(False)
         
         # Export button (hidden until ROI visible)
-        self._export_btn = QPushButton("Export Feasibility Report")
+        self._export_btn = AnimatedButton("Export Feasibility Report")
         self._export_btn.clicked.connect(self._on_export_report)
         self._export_btn.setVisible(False)
         ctrl_layout.addWidget(self._export_btn)
@@ -740,7 +863,7 @@ class MainWindow(QMainWindow):
         self._task_template_combo.currentTextChanged.connect(self._on_task_template_changed)
         task_row.addWidget(self._task_template_combo)
         
-        self._task_edit_btn = QPushButton("Edit Task")
+        self._task_edit_btn = AnimatedButton("Edit Task")
         self._task_edit_btn.clicked.connect(self._on_edit_task)
         ctrl_layout.addLayout(task_row)
         ctrl_layout.addWidget(self._task_edit_btn)
@@ -768,12 +891,34 @@ class MainWindow(QMainWindow):
         ctrl_layout.addWidget(self._min_distance_label)
         ctrl_layout.addWidget(self._collision_alert_label)
         
+        # Zoom controls
+        ctrl_layout.addSpacing(10)
+        zoom_title = QLabel("VIEW CONTROLS")
+        zoom_title.setStyleSheet("font-weight: bold; font-size: 11px; color: #333;")
+        ctrl_layout.addWidget(zoom_title)
+        
+        self._zoom_label = QLabel("Zoom: 100%")
+        self._zoom_label.setStyleSheet("font-size: 10px;")
+        ctrl_layout.addWidget(self._zoom_label)
+        
+        zoom_btn_row = QHBoxLayout()
+        self._zoom_in_btn = AnimatedButton("+ Zoom In")
+        self._zoom_out_btn = AnimatedButton("- Zoom Out")
+        self._zoom_reset_btn = AnimatedButton("Reset (0)")
+        self._zoom_in_btn.clicked.connect(self._on_zoom_in)
+        self._zoom_out_btn.clicked.connect(self._on_zoom_out)
+        self._zoom_reset_btn.clicked.connect(self._on_zoom_reset)
+        zoom_btn_row.addWidget(self._zoom_in_btn)
+        zoom_btn_row.addWidget(self._zoom_out_btn)
+        zoom_btn_row.addWidget(self._zoom_reset_btn)
+        ctrl_layout.addLayout(zoom_btn_row)
+        
         # Control buttons
         btn_row = QHBoxLayout()
-        self._config_btn = QPushButton("Configure Robot")
+        self._config_btn = AnimatedButton("Configure Robot")
         self._config_btn.clicked.connect(self._on_configure_robot)
-        self._start_btn = QPushButton("Start Simulation")
-        self._stop_btn = QPushButton("Stop Simulation")
+        self._start_btn = AnimatedButton("Start Simulation")
+        self._stop_btn = AnimatedButton("Stop Simulation")
         self._start_btn.clicked.connect(self._on_start_mission)
         self._stop_btn.clicked.connect(self._on_stop_mission)
         btn_row.addWidget(self._config_btn)
@@ -786,11 +931,18 @@ class MainWindow(QMainWindow):
         self._analytics = SessionAnalytics()
         
         def on_unit_completed():
+            # Record the production event in analytics (robot has finished a cycle)
             self._analytics.increment_unit()
             if self._current_task and self._robot._last_cycle_time > 0:
                 self._on_task_cycle_complete(self._current_task, self._robot._last_cycle_time)
         
+        def on_unreachable(msg: str):
+            # notify user via dialog and log
+            QMessageBox.warning(self, "Unreachable Target", msg)
+            self._mode_label.setText("MODE: UNREACHABLE TARGET")
+        
         self._robot.on_unit_completed = on_unit_completed
+        self._robot.on_unreachable = on_unreachable
 
         # Task Engine
         self._task_engine = TaskEngine()
@@ -799,16 +951,18 @@ class MainWindow(QMainWindow):
         self._task_engine.on_cycle_complete = self._on_task_cycle_complete
         
         # Load initial task template
-        self._current_task = self._task_engine.load_template("pick_and_place")
-        self._robot.load_task_mode(self._current_task)
+        # initially no layout, so template load will raise if attempted later
+        self._current_task = None
+        # load placeholder if needed later when layout exists
 
         # Manual worker for comparison (fair baseline: human slightly faster initially)
         self._manual_worker = ManualWorker(base_cycle_time=7.0)  # 7s per cycle (human)
+        # last human coordinate used in safety calculations (center of proxy)
+        self._last_human_pos: tuple[float, float] | None = None
         self._robot_cycle_time = 8.0  # ~8s per cycle (robot with acceleration)
         
         # Financial model for ROI analysis
         self._financial_model = FinancialModel()
-        self._ideal_robot_uph = 450.0  # Baseline (no safety slowdown); calibrated from tests
         self._speed_scale_cumsum = 0.0  # Cumulative speed scale for averaging
         self._speed_scale_samples = 0   # Number of samples
         
@@ -816,12 +970,15 @@ class MainWindow(QMainWindow):
         self._roi_engine = ROIEngine()
         self._last_roi_result = None  # Cache for current ROI analysis
 
-        # Layout builder: track placed elements and enforce single-type constraint
-        self._placed_elements = {}  # {element_type: item} — one per type
-        self._scene.set_element_dropped_callback(self._on_element_dropped_on_scene)
+        # Layout builder: track placed elements (multiple allowed per type) and counters for unique IDs
+        self._placed_elements = {}  # {element_id: item} — stored by unique identifier
+        self._layout_counters = {}  # {element_type: count} used to generate ids
+        
+        # Centralized layout state: stores precise coordinates of all elements
+        self._layout_state = {}  # {element_id: {"type": str, "x": float, "y": float, "width": float, "height": float, ...}}
 
         # Start with an empty grid — no default layout items
-        # User drags from palette to populate workspace
+        # User clicks buttons in palette to add elements at center
         self._worktable = None
         self._conveyor = None
         self._cnc = None
@@ -903,11 +1060,6 @@ class MainWindow(QMainWindow):
 
         self.update_robot_visual()
 
-        # Fix mirrored text labels after Y-axis flip
-        for item in self._scene.items():
-            if isinstance(item, QGraphicsSimpleTextItem):
-                item.setFlag(QGraphicsSimpleTextItem.GraphicsItemFlag.ItemIgnoresTransformations)
-
         # Simulation loop: drive joint motion toward targets (~60 FPS)
         self._simulation_timer = QTimer(self)
         self._simulation_timer.timeout.connect(self._update_simulation)
@@ -928,6 +1080,13 @@ class MainWindow(QMainWindow):
         ctrl_layout.addWidget(layout_title)
         ctrl_layout.addWidget(self._layout_status_label)
         
+        # Container for element delete buttons
+        self._layout_buttons_container = QWidget()
+        self._layout_buttons_layout = QVBoxLayout(self._layout_buttons_container)
+        self._layout_buttons_layout.setContentsMargins(0, 0, 0, 0)
+        self._layout_buttons_layout.setSpacing(4)
+        ctrl_layout.addWidget(self._layout_buttons_container)
+        
         open_builder_btn = QPushButton("Open Layout Builder")
         open_builder_btn.clicked.connect(self.open_layout_builder)
         ctrl_layout.addWidget(open_builder_btn)
@@ -935,82 +1094,142 @@ class MainWindow(QMainWindow):
         ctrl_layout.addStretch()
         self.setCentralWidget(central)
 
-    def _on_element_dropped_on_scene(self, element_type: str, x: float, y: float) -> None:
-        """Handle element dropped from palette onto the scene.
+    def _get_workspace_center(self) -> tuple:
+        """Calculate the center position of the workspace (scene bounds).
         
-        Enforces single-element-per-type constraint.
+        Returns:
+            (center_x, center_y) in scene coordinates
         """
-        # Check if we already have this type of element placed
-        if element_type in self._placed_elements:
-            QMessageBox.warning(
-                self,
-                "Element Already Placed",
-                f"Only one {element_type} can be placed. Remove the existing one first.",
-            )
+        scene_rect = self._scene.sceneRect()
+        center_x = scene_rect.center().x()
+        center_y = scene_rect.center().y()
+        return (center_x, center_y)
+
+    def _get_human_center(self) -> tuple[float, float]:
+        """Return the scene coordinates of the *center* of the human proxy.
+
+        The proxy item stores its position at the top‑left of its bounding
+        rectangle (due to the generic DraggableCircleItem behaviour).  Safety
+        calculations and visual elements rely on the actual geometric center,
+        so callers should use this helper instead of ``scenePos()`` directly.
+        """
+        pos = self._human_proxy.scenePos()
+        rect = self._human_proxy.rect()
+        # width == height == diameter
+        cx = pos.x() + rect.width() / 2.0
+        cy = pos.y() + rect.height() / 2.0
+        return (cx, cy)
+
+    def _on_element_add_requested(self, element_type: str) -> None:
+        """Handle element addition request from palette button click.
+
+        Switches the scene into click-to-place mode for the selected element type.
+        The next click in the workspace will place the element at that location.
+        """
+        self._layout_status_label.setText(f"Place mode: click workspace to place {element_type}")
+        self._scene.set_pending_element_type(element_type)
+
+    def _place_element_at(self, element_type: str, x: float, y: float) -> None:
+        """Create a new element centered at (x,y) in scene coordinates."""
+        count = self._layout_counters.get(element_type, 0) + 1
+        self._layout_counters[element_type] = count
+        element_id = f"{element_type.lower()}_{count}"
+
+        item = None
+        width, height = 0.0, 0.0
+        if element_type == "WORKTABLE":
+            width, height = 200.0, 80.0
+            item = create_worktable_item(x - width / 2, y - height / 2, width, height, on_double=self._edit_item_dimensions)
+        elif element_type == "CONVEYOR":
+            width, height = 300.0, 40.0
+            item = create_conveyor_item(x - width / 2, y - height / 2, width, height, on_double=self._edit_item_dimensions)
+        elif element_type == "CNC":
+            width, height = 160.0, 120.0
+            item = create_cnc_item(x - width / 2, y - height / 2, width, height, on_double=self._edit_item_dimensions)
+        else:
+            QMessageBox.warning(self, "Unknown element", f"Unknown element type: {element_type}")
             return
 
-        # Create the element based on type
-        item = None
-        if element_type == "WORKTABLE":
-            item = create_worktable_item(x - 100, y - 40, on_double=self._edit_item_dimensions)
-            self._worktable = item
-        elif element_type == "CONVEYOR":
-            item = create_conveyor_item(x - 150, y - 20, on_double=self._edit_item_dimensions)
-            self._conveyor = item
-        elif element_type == "CNC":
-            item = create_cnc_item(x - 80, y - 60, on_double=self._edit_item_dimensions)
-            self._cnc = item
-        elif element_type == "HUMAN":
-            # Create human zone as a circle
-            item = HumanProxy(x, y, 100)
-            self._human_zone = item
-
-        if item:
-            self._scene.addItem(item)
-            self._placed_elements[element_type] = item
-            self._update_element_removal_panel()
+        self._scene.addItem(item)
+        self._placed_elements[element_id] = item
+        self._layout_state[element_id] = {"type": element_type, "x": x, "y": y, "width": width, "height": height}
+        self._layout_status_label.setText(f"Placed: {', '.join(self._placed_elements.keys())}" if self._placed_elements else "Placed: (empty)")
+        self._update_element_removal_panel()
 
     def _update_element_removal_panel(self) -> None:
-        """Update the control panel to show status of placed elements."""
+        """Update the control panel to show delete buttons for placed elements."""
+        # Clear existing buttons
+        while self._layout_buttons_layout.count():
+            child = self._layout_buttons_layout.takeAt(0)
+            if child.widget():
+                child.widget().deleteLater()
+        
+        # Update status label with identifiers
         placed_str = ", ".join(self._placed_elements.keys())
         if placed_str:
             self._layout_status_label.setText(f"Placed: {placed_str}")
         else:
             self._layout_status_label.setText("Placed: (empty)")
+        
+        # Create delete button for each placed element id
+        for elem_id in sorted(self._placed_elements.keys()):
+            elem_type = self._layout_state.get(elem_id, {}).get("type", "?")
+            button_layout = QHBoxLayout()
+            label = QLabel(f"• {elem_id} ({elem_type})")
+            label.setStyleSheet("font-size: 9px; color: #333;")
+            delete_btn = QPushButton("Remove")
+            delete_btn.setMaximumWidth(60)
+            delete_btn.setStyleSheet("font-size: 8px; padding: 2px;")
+            delete_btn.clicked.connect(lambda checked=False, eid=elem_id: self._remove_element(eid))
+            button_layout.addWidget(label)
+            button_layout.addStretch()
+            button_layout.addWidget(delete_btn)
+            self._layout_buttons_layout.addLayout(button_layout)
 
-    def _remove_element(self, element_type: str) -> None:
-        """Remove a placed element from the scene."""
-        if element_type not in self._placed_elements:
+    def _remove_element(self, element_id: str) -> None:
+        """Remove a placed element by id from the scene and clear its state."""
+        if element_id not in self._placed_elements:
             return
 
-        item = self._placed_elements[element_type]
+        item = self._placed_elements[element_id]
         self._scene.removeItem(item)
-        del self._placed_elements[element_type]
+        del self._placed_elements[element_id]
+        
+        # Remove from state tracking
+        if element_id in self._layout_state:
+            del self._layout_state[element_id]
 
-        # Clear reference
-        if element_type == "WORKTABLE":
+        # legacy references may still point to this item; clear them if they match
+        if self._worktable is item:
             self._worktable = None
-        elif element_type == "CONVEYOR":
+        if self._conveyor is item:
             self._conveyor = None
-        elif element_type == "CNC":
+        if self._cnc is item:
             self._cnc = None
-        elif element_type == "HUMAN":
-            self._human_zone = None
 
         self._update_element_removal_panel()
 
     def open_layout_builder(self) -> None:
-        """Open the layout builder palette window."""
+        """Open the layout builder palette window.
+        
+        Connects element_requested signal from palette to placement handler.
+        """
         from layout_builder import LayoutBuilderPalette
 
-        palette = LayoutBuilderPalette(self)
-        palette.exec()
+        # Keep a single modeless palette instance so the user can interact with the scene.
+        if getattr(self, "_layout_palette", None) is None:
+            self._layout_palette = LayoutBuilderPalette(self)
+            self._layout_palette.element_requested.connect(self._on_element_add_requested)
+            self._layout_palette.reset_requested.connect(self._reset_layout)
+        self._layout_palette.show()
+        self._layout_palette.raise_()
+        self._layout_palette.activateWindow()
 
-        # Check if reset was requested
-        if palette.was_reset_requested():
-            for elem_type in list(self._placed_elements.keys()):
-                self._remove_element(elem_type)
-            self._update_element_removal_panel()
+    def _reset_layout(self) -> None:
+        """Remove all placed layout elements."""
+        for elem_id in list(self._placed_elements.keys()):
+            self._remove_element(elem_id)
+        self._update_element_removal_panel()
 
     def _update_simulation(self) -> None:
         """Timer callback: sync base from item, safety, speed scale, step robot, refresh visual."""
@@ -1019,9 +1238,30 @@ class MainWindow(QMainWindow):
         self._robot.base_x = bp.x()
         self._robot.base_y = bp.y()
         robot_base = (self._robot.base_x, self._robot.base_y)
-        pos = self._human_proxy.scenePos()
-        human_pos = (pos.x(), pos.y())
+        # human_proxy.scenePos() returns the top-left corner of its bounding rect
+        # (since the proxy's origin is at 0,0).  We need the geometric center for
+        # collision detection and zone visuals.  Compute once via helper method.
+        human_pos = self._get_human_center()
+        # expose for testing/inspection
+        self._last_human_pos = human_pos
         
+        # keep robot informed of the latest layout so waypoints resolve dynamically
+        # Refresh layout element centers from the scene each tick to prevent desync.
+        for elem_id, item in list(self._placed_elements.items()):
+            try:
+                pos = item.scenePos()
+                rect = item.rect()
+                cx = pos.x() + rect.width() / 2.0
+                cy = pos.y() + rect.height() / 2.0
+                if elem_id in self._layout_state:
+                    self._layout_state[elem_id]["x"] = float(cx)
+                    self._layout_state[elem_id]["y"] = float(cy)
+                    self._layout_state[elem_id]["width"] = float(rect.width())
+                    self._layout_state[elem_id]["height"] = float(rect.height())
+            except Exception:
+                continue
+        self._robot.layout_state = self._layout_state
+
         # Enhanced collision detection with robot link positions
         robot_positions = self._robot.forward_kinematics()
         self._safety_manager.get_safety_state(robot_positions, human_pos, robot_base)
@@ -1037,7 +1277,14 @@ class MainWindow(QMainWindow):
         self._speed_scale_cumsum += self._robot.current_speed_scale
         self._speed_scale_samples += 1
         
-        self._robot.step(SIMULATION_DT)
+        # Prefer task-aware stepping when a task is loaded
+        if getattr(self, "_current_task", None) is not None:
+            self._robot.step_task_mode(SIMULATION_DT)
+        else:
+            self._robot.step(SIMULATION_DT)
+
+        # Update analytics elapsed time (simulation-based) whenever a session is active
+        self._analytics.update(SIMULATION_DT)
         
         # Update manual worker if comparison mode enabled (unaffected by safety)
         if self._comparison_mode:
@@ -1054,11 +1301,13 @@ class MainWindow(QMainWindow):
         except Exception:
             pass
 
-        # Update human proximity visual to follow human proxy
-        human_center = self._human_proxy.scenePos()
+        # Update human proximity visual to follow the proxy's *center* so the
+        # orange circle remains aligned with the displayed human.
+        human_center = self._get_human_center()
         human_zone_r = 200.0
         self._human_zone_visual.setRect(-human_zone_r, -human_zone_r, 2 * human_zone_r, 2 * human_zone_r)
-        self._human_zone_visual.setPos(human_center)
+        # ``setPos`` expects either two floats or a QPointF, not a tuple
+        self._human_zone_visual.setPos(human_center[0], human_center[1])
 
         # Compute collaboration overlap (intersection) and update path item
         try:
@@ -1262,7 +1511,18 @@ class MainWindow(QMainWindow):
             )
 
     def _on_start_mission(self) -> None:
-        self._robot.start_mission([MISSION_POINT_A, MISSION_POINT_B])
+        if not self._current_task:
+            QMessageBox.warning(
+                self,
+                "Start Simulation",
+                "No task loaded.\n\nPlace layout elements (Worktable/Conveyor/CNC) and select a task template first.",
+            )
+            return
+
+        # Ensure robot task mode is loaded with the latest layout state.
+        self._robot.load_task_mode(self._current_task, self._layout_state)
+
+        # Start analytics using simulated time
         self._analytics.start_session()
         # Reset manual worker to start of comparison (if enabled)
         if self._comparison_mode:
@@ -1273,12 +1533,23 @@ class MainWindow(QMainWindow):
 
     def _on_stop_mission(self) -> None:
         self._robot.stop_mission()
+        # pause analytics so elapsed time does not continue accumulating
+        self._analytics.stop_session()
 
     def _on_task_template_changed(self, template_name: str) -> None:
         """Load selected task template"""
-        self._current_task = self._task_engine.load_template(template_name)
+        try:
+            self._current_task = self._task_engine.load_template(
+                template_name,
+                layout_state=self._layout_state,
+                robot_base=(self._robot.base_x, self._robot.base_y),
+            )
+        except Exception as exc:
+            QMessageBox.warning(self, "Task Load Error", str(exc))
+            self._current_task = None
+            return
         if self._current_task:
-            self._robot.load_task_mode(self._current_task)
+            self._robot.load_task_mode(self._current_task, self._layout_state)
             self._update_task_metrics()
 
     def _on_edit_task(self) -> None:
@@ -1287,14 +1558,34 @@ class MainWindow(QMainWindow):
             return
         dialog = TaskEditDialog(self._current_task, self)
         if dialog.exec() == QDialog.DialogCode.Accepted:
-            # Reload task after editing
-            self._robot.load_task_mode(self._current_task)
+            # Reload task after editing (layout may have changed)
+            self._robot.load_task_mode(self._current_task, self._layout_state)
             self._update_task_metrics()
 
     def _on_task_cycle_complete(self, task: Task, cycle_time: float) -> None:
         """Called when a task cycle completes"""
         self._task_engine.record_cycle_time(cycle_time)
         self._update_task_metrics()
+
+    def _on_zoom_in(self) -> None:
+        """Handle zoom in button click"""
+        self._view.zoom_in()
+        self._update_zoom_label()
+
+    def _on_zoom_out(self) -> None:
+        """Handle zoom out button click"""
+        self._view.zoom_out()
+        self._update_zoom_label()
+
+    def _on_zoom_reset(self) -> None:
+        """Handle zoom reset button click"""
+        self._view.zoom_reset()
+        self._update_zoom_label()
+
+    def _update_zoom_label(self) -> None:
+        """Update zoom level display label"""
+        zoom_pct = int(self._view.get_zoom_level() * 100)
+        self._zoom_label.setText(f"Zoom: {zoom_pct}%")
 
     def _update_task_metrics(self) -> None:
         """Update task metrics display"""
@@ -1305,7 +1596,8 @@ class MainWindow(QMainWindow):
         throughput = self._task_engine.get_throughput()
         total_reach = sum(self._robot.link_lengths)
         utilization = self._task_engine.get_utilization(
-            safety_factor=min(1.0, self._robot.current_speed_scale)
+            safety_factor=min(1.0, self._robot.current_speed_scale),
+            layout_state=self._layout_state,
         )
         
         if avg_cycle > 0:
@@ -1455,24 +1747,29 @@ class MainWindow(QMainWindow):
         robot_cost = cost_per_part(ROBOT_OPERATIONAL_COST, robot_uph)
         self._units_label.setText(f"Robot — Units Completed: {self._analytics.completed_units}")
         self._uph_label.setText(f"Robot — Units per Hour: {robot_uph:.1f}")
-        self._cost_label.setText(f"Robot — Cost per Part: ${robot_cost:.2f}")
+        self._cost_label.setText(f"Robot — Cost per Part: {CURRENCY_SYMBOL}{robot_cost:.2f}")
         
         if self._comparison_mode:
             manual_uph = self._manual_worker.units_per_hour()
             manual_cost = cost_per_part(HUMAN_HOURLY_WAGE, manual_uph)
             self._manual_units_label.setText(f"Manual — Units Completed: {self._manual_worker.completed_units}")
             self._manual_uph_label.setText(f"Manual — Units per Hour: {manual_uph:.1f}")
-            self._manual_cost_label.setText(f"Manual — Cost per Part: ${manual_cost:.2f}")
+            self._manual_cost_label.setText(f"Manual — Cost per Part: {CURRENCY_SYMBOL}{manual_cost:.2f}")
             
-            # Calculate ROI metrics
-            safety_factor = 1.0
+            # Calculate ROI metrics.
+            # IMPORTANT: robot_uph already reflects safety slowdowns (since the robot physically slows/stops),
+            # so we estimate an *ideal* UPH (no safety) and apply avg_speed_scale once.
             if self._speed_scale_samples > 0:
-                avg_speed_scale = self._speed_scale_cumsum / self._speed_scale_samples
-                safety_factor = avg_speed_scale
+                avg_speed_scale = max(0.0, min(1.0, self._speed_scale_cumsum / self._speed_scale_samples))
+            else:
+                avg_speed_scale = 1.0
+
+            ideal_robot_uph = (robot_uph / max(avg_speed_scale, 1e-6)) if robot_uph > 0 else 0.0
+            ideal_robot_cost_per_part = cost_per_part(ROBOT_OPERATIONAL_COST, ideal_robot_uph)
             
             manual_annual = self._financial_model.annual_manual_cost(manual_cost, manual_uph)
             robot_annual = self._financial_model.annual_robot_cost(
-                robot_cost, robot_uph, safety_factor
+                ideal_robot_cost_per_part, ideal_robot_uph, avg_speed_scale
             )
             annual_savings = manual_annual - robot_annual
             payback_months = self._financial_model.calculate_payback_months(
@@ -1481,15 +1778,15 @@ class MainWindow(QMainWindow):
             five_year_net = self._financial_model.five_year_savings(annual_savings)
             
             # Determine feasibility and color
-            if payback_months < 18:
-                feasibility_text = "✓ Highly Recommended: Strategic Advantage"
-                color = "color: #00AA00; font-weight: bold;"  # Green
-            elif payback_months <= 30:
-                feasibility_text = "⚠ Moderate Feasibility: Layout Optimization Recommended"
-                color = "color: #CCAA00; font-weight: bold;"  # Yellow
+            if payback_months < 12:
+                feasibility_text = "Highly Feasible (<12 months)"
+                color = "color: #00AA00; font-weight: bold;"
+            elif payback_months < 36:
+                feasibility_text = "Moderate Feasibility (12–36 months)"
+                color = "color: #CCAA00; font-weight: bold;"
             else:
-                feasibility_text = "✗ Low Feasibility: Reassess Workflow"
-                color = "color: #CC0000; font-weight: bold;"  # Red
+                feasibility_text = "High Risk (≥36 months)"
+                color = "color: #CC0000; font-weight: bold;"
             
             # Format payback period display
             if payback_months == float("inf"):
@@ -1498,11 +1795,11 @@ class MainWindow(QMainWindow):
                 payback_str = f"{payback_months:.1f} months"
             
             # Update ROI labels
-            self._annual_manual_cost_label.setText(f"Annual Manual Cost: ${manual_annual:,.2f}")
-            self._annual_robot_cost_label.setText(f"Annual Robot Cost: ${robot_annual:,.2f}")
-            self._annual_savings_label.setText(f"Annual Savings: ${annual_savings:,.2f}")
+            self._annual_manual_cost_label.setText(f"Annual Manual Cost: {CURRENCY_SYMBOL}{manual_annual:,.2f}")
+            self._annual_robot_cost_label.setText(f"Annual Robot Cost: {CURRENCY_SYMBOL}{robot_annual:,.2f}")
+            self._annual_savings_label.setText(f"Annual Savings: {CURRENCY_SYMBOL}{annual_savings:,.2f}")
             self._payback_label.setText(f"Payback Period: {payback_str}")
-            self._five_year_label.setText(f"5-Year Net Savings: ${five_year_net:,.2f}")
+            self._five_year_label.setText(f"5-Year Net Savings: {CURRENCY_SYMBOL}{five_year_net:,.2f}")
             self._feasibility_label.setText(feasibility_text)
             self._feasibility_label.setStyleSheet(color)
     
@@ -1514,7 +1811,7 @@ class MainWindow(QMainWindow):
         """
         # Calculate safety slowdown factor from running simulation
         if self._speed_scale_samples > 0:
-            avg_speed_scale = self._speed_scale_cumsum / self._speed_scale_samples
+            avg_speed_scale = max(0.0, min(1.0, self._speed_scale_cumsum / self._speed_scale_samples))
         else:
             avg_speed_scale = 1.0
         
@@ -1525,9 +1822,11 @@ class MainWindow(QMainWindow):
         robot_uph = self._analytics.get_units_per_hour()
         manual_uph = self._manual_worker.units_per_hour() if self._comparison_mode else 0.0
         
-        # Update task metrics if available
+        # Update task metrics if available.
+        # Use an *ideal* robot cycle time (no safety) and let avg_safety_slowdown capture slowdown once.
         if robot_uph > 0:
-            self._roi_engine.assumptions.robot_cycle_time_seconds = 3600.0 / robot_uph
+            ideal_robot_uph = robot_uph / max(avg_speed_scale, 1e-6)
+            self._roi_engine.assumptions.robot_cycle_time_seconds = 3600.0 / max(ideal_robot_uph, 1e-6)
         if manual_uph > 0:
             self._roi_engine.assumptions.manual_cycle_time_seconds = 3600.0 / manual_uph
         

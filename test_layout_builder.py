@@ -24,7 +24,7 @@ def test_empty_initialization():
         window.show()
         QApplication.processEvents()
         
-        # Check all elements are None
+        # legacy references should still start out None (for backwards compat)
         assert window._worktable is None, "Worktable should be None initially"
         assert window._conveyor is None, "Conveyor should be None initially"
         assert window._cnc is None, "CNC should be None initially"
@@ -33,7 +33,7 @@ def test_empty_initialization():
         # Check placement dict is empty
         assert len(window._placed_elements) == 0, "Placed elements dict should be empty"
         print("  ✓ Grid initialized empty")
-        print("  ✓ All layout element references are None")
+        print("  ✓ All legacy references are None")
         print("  ✓ Placement tracking dict is empty")
         
         return True
@@ -53,15 +53,13 @@ def test_drop_single_element():
         window.show()
         QApplication.processEvents()
         
-        # Simulate dropping a worktable at (0, 0)
-        window._on_element_dropped_on_scene("WORKTABLE", 0.0, 0.0)
+        # Simulate adding a worktable
+        window._on_element_add_requested("WORKTABLE")
         QApplication.processEvents()
-        
-        # Verify element was added
-        assert "WORKTABLE" in window._placed_elements, "WORKTABLE should be in placed_elements"
-        assert window._worktable is not None, "Worktable item should be created"
-        print("  ✓ WORKTABLE dropped and added")
-        print("  ✓ Element tracked in placement dict")
+        # should create an id ending with _1
+        ids = list(window._placed_elements.keys())
+        assert any(id.startswith("worktable_") for id in ids), "Worktable id should be present"
+        print("  ✓ WORKTABLE dropped and added (id: {} )".format(ids))
         print(f"  ✓ Status: {window._layout_status_label.text()}")
         
         return True
@@ -83,31 +81,23 @@ def test_single_element_constraint():
         window.show()
         QApplication.processEvents()
         
-        # Drop first worktable
-        window._on_element_dropped_on_scene("WORKTABLE", 0.0, 0.0)
+        # Add first worktable
+        window._on_element_add_requested("WORKTABLE")
         QApplication.processEvents()
         assert len(window._placed_elements) == 1, "Should have 1 element"
         
-        # Drop multiple elements of different types
-        window._on_element_dropped_on_scene("CONVEYOR", 100.0, 100.0)
+        # Add another worktable - allowed now
+        window._on_element_add_requested("WORKTABLE")
         QApplication.processEvents()
-        assert len(window._placed_elements) == 2, "Should have 2 elements"
+        assert len(window._placed_elements) == 2, "Should have 2 worktables now"
         
-        window._on_element_dropped_on_scene("CNC", 200.0, 200.0)
+        # Add different types as well
+        window._on_element_add_requested("CONVEYOR")
         QApplication.processEvents()
-        assert len(window._placed_elements) == 3, "Should have 3 elements"
-        
-        print("  ✓ Dropped 3 different element types")
-        
-        # Try to drop another worktable (should be rejected)
-        # Note: This would show a warning dialog in real UI, but we're just checking constraint
-        initial_count = len(window._placed_elements)
-        window._on_element_dropped_on_scene("WORKTABLE", 50.0, 50.0)
+        window._on_element_add_requested("CNC")
         QApplication.processEvents()
-        
-        # Count shouldn't change (constraint enforced)
-        assert len(window._placed_elements) == initial_count, "Duplicate element type should be rejected"
-        print("  ✓ Duplicate WORKTABLE rejected (constraint enforced)")
+        assert len(window._placed_elements) == 4, "Should have 4 elements total"
+        print("  ✓ Added multiple elements including duplicates")
         print(f"  ✓ Placement dict has: {', '.join(window._placed_elements.keys())}")
         
         return True
@@ -130,23 +120,21 @@ def test_element_removal():
         QApplication.processEvents()
         
         # Place elements
-        window._on_element_dropped_on_scene("WORKTABLE", 0.0, 0.0)
-        window._on_element_dropped_on_scene("CONVEYOR", 100.0, 100.0)
+        window._on_element_add_requested("WORKTABLE")
+        window._on_element_add_requested("CONVEYOR")
         QApplication.processEvents()
         assert len(window._placed_elements) == 2, "Should have 2 elements"
-        
-        # Remove one
-        window._remove_element("WORKTABLE")
-        assert len(window._placed_elements) == 1, "Should have 1 element after removal"
-        assert window._worktable is None, "Worktable reference should be cleared"
-        assert "WORKTABLE" not in window._placed_elements, "WORKTABLE not in dict"
-        print("  ✓ Removed WORKTABLE successfully")
-        
-        # Remove another
-        window._remove_element("CONVEYOR")
-        assert len(window._placed_elements) == 0, "Should be empty"
-        assert window._conveyor is None, "Conveyor reference should be cleared"
-        print("  ✓ Removed CONVEYOR successfully")
+        ids = list(window._placed_elements.keys())
+        # Remove first element by id
+        eid = ids[0]
+        window._remove_element(eid)
+        assert eid not in window._placed_elements
+        print(f"  ✓ Removed {eid} successfully")
+        # Remove the remaining
+        for eid in list(window._placed_elements.keys()):
+            window._remove_element(eid)
+        assert len(window._placed_elements) == 0
+        print("  ✓ All elements removed")
         print(f"  ✓ Final status: {window._layout_status_label.text()}")
         
         return True
@@ -198,6 +186,47 @@ def test_previous_implementations():
         traceback.print_exc()
         return False
 
+
+def test_human_alignment():
+    """TEST 6: Human proxy center aligns with safety radius and visual zone."""
+    print("\n" + "="*70)
+    print("TEST 6: HUMAN CENTER ALIGNMENT")
+    print("="*70)
+    try:
+        app = QApplication([])
+        window = MainWindow(test_mode=True)
+        window.show()
+        QApplication.processEvents()
+
+        # move the proxy so we can compute an expected center
+        window._human_proxy.setPos(100.0, 150.0)
+        QApplication.processEvents()
+        # run one simulation update to force geometry recalculations
+        window._update_simulation()
+
+        # expected center = top-left + half diameter
+        rect = window._human_proxy.rect()
+        expected = (100.0 + rect.width() / 2.0,
+                    150.0 + rect.height() / 2.0)
+
+        # visual zone position should match center exactly
+        zone_pos = window._human_zone_visual.pos()
+        assert (zone_pos.x(), zone_pos.y()) == expected, \
+            f"Zone visual not centered: {zone_pos} vs {expected}"
+        print(f"  ✓ Zone visual centered at {expected}")
+
+        # safety manager should have been given the same coordinates
+        assert window._last_human_pos == expected, \
+            f"Safety received {window._last_human_pos}, expected {expected}"
+        print(f"  ✓ Safety calculations used center {expected}")
+
+        return True
+    except Exception as e:
+        print(f"  ✗ FAILED: {e}")
+        import traceback
+        traceback.print_exc()
+        return False
+
 def main():
     """Run all layout builder tests."""
     print("\n" + "="*70)
@@ -210,6 +239,7 @@ def main():
     results.append(("Single-Type Constraint", test_single_element_constraint()))
     results.append(("Element Removal", test_element_removal()))
     results.append(("Backward Compat", test_previous_implementations()))
+    results.append(("Human Alignment", test_human_alignment()))
     
     # Summary
     print("\n" + "="*70)

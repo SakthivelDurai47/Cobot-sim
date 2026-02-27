@@ -9,6 +9,10 @@ import sys
 from robot import Robot
 from worker import ManualWorker
 from analytics import SessionAnalytics, cost_per_part, HUMAN_HOURLY_WAGE, ROBOT_OPERATIONAL_COST
+from roi_report import CURRENCY_SYMBOL
+from roi_report import CURRENCY_SYMBOL
+from roi_report import CURRENCY_SYMBOL
+from roi_report import CURRENCY_SYMBOL
 from safety import SafetyManager
 
 DT = 0.016  # ~60 FPS
@@ -74,8 +78,8 @@ print("\nTEST 4: Cost Per Part Calculation")
 print("─" * 80)
 human_cost = cost_per_part(HUMAN_HOURLY_WAGE, 500.0)  # 500 UPH
 robot_cost = cost_per_part(ROBOT_OPERATIONAL_COST, 500.0)
-print(f"  Human @ $25/hr, 500 UPH: ${human_cost:.2f}/part")
-print(f"  Robot @ $5/hr, 500 UPH: ${robot_cost:.2f}/part")
+print(f"  Human @ ₹25/hr, 500 UPH: ₹{human_cost:.2f}/part")
+print(f"  Robot @ ₹5/hr, 500 UPH: ₹{robot_cost:.2f}/part")
 assert abs(human_cost - (25.0 / 500.0)) < 0.001, "Human cost calculation wrong"
 assert abs(robot_cost - (5.0 / 500.0)) < 0.001, "Robot cost calculation wrong"
 print("✓ Cost calculation correct")
@@ -84,7 +88,7 @@ print("✓ Cost calculation correct")
 # TEST 5: Safety does not affect ManualWorker
 print("\nTEST 5: Safety Independence")
 print("─" * 80)
-robot = Robot(link1_length=150.0, link2_length=120.0, base_x=0.0, base_y=0.0, angular_speed=2.0)
+robot = Robot(dof_count=2, link_lengths=[150.0, 120.0], base_x=0.0, base_y=0.0, max_angular_speed=2.0)
 manual = ManualWorker(base_cycle_time=7.0)
 safety = SafetyManager()
 
@@ -114,7 +118,7 @@ print("✓ ManualWorker unaffected by safety pause")
 # TEST 6: Fairness calibration — 60 seconds
 print("\nTEST 6: Fairness Calibration — 60 Seconds")
 print("─" * 80)
-robot = Robot(link1_length=150.0, link2_length=120.0, base_x=0.0, base_y=0.0, angular_speed=2.0)
+robot = Robot(dof_count=2, link_lengths=[150.0, 120.0], base_x=0.0, base_y=0.0, max_angular_speed=2.0)
 manual = ManualWorker(base_cycle_time=7.0)  # 7s per cycle (human slightly faster)
 analytics = SessionAnalytics()
 
@@ -144,7 +148,7 @@ print("✓ Fairness baseline established (manual slightly ahead at 60s)")
 # TEST 7: Fairness calibration — 5 minutes
 print("\nTEST 7: Fairness Calibration — 5 Minutes")
 print("─" * 80)
-robot = Robot(link1_length=150.0, link2_length=120.0, base_x=0.0, base_y=0.0, angular_speed=2.0)
+robot = Robot(dof_count=2, link_lengths=[150.0, 120.0], base_x=0.0, base_y=0.0, max_angular_speed=2.0)
 manual = ManualWorker(base_cycle_time=7.0)
 analytics = SessionAnalytics()
 
@@ -181,7 +185,7 @@ for uph in uph_scenarios:
     human_cost = cost_per_part(HUMAN_HOURLY_WAGE, uph)
     robot_cost = cost_per_part(ROBOT_OPERATIONAL_COST, uph)
     savings = human_cost - robot_cost
-    print(f"  {uph:3d}  | ${human_cost:8.2f}   | ${robot_cost:8.2f}   | ${savings:7.2f}")
+    print(f"  {uph:3d}  | ₹{human_cost:8.2f}   | ₹{robot_cost:8.2f}   | ₹{savings:7.2f}")
 
 print("\n✓ Cost comparison demonstrates robot advantage at high volumes")
 

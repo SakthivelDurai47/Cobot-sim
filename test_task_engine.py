@@ -19,17 +19,21 @@ def test_waypoint_creation():
     print("TEST 1: WAYPOINT CREATION")
     print("="*70)
     
-    wp1 = Waypoint(100, 200, "PICK", 0.5, "Pick Station")
-    assert wp1.x == 100.0
-    assert wp1.y == 200.0
+    # create a minimal layout_state for geometry resolution
+    layout = {
+        "A": {"type": "WORKTABLE", "x": 100.0, "y": 200.0},
+        "B": {"type": "CONVEYOR", "x": 100.0, "y": 300.0},
+    }
+    wp1 = Waypoint("A", "PICK", 0.5, "Pick Station")
+    assert wp1.target_id == "A"
     assert wp1.action == "PICK"
     assert wp1.dwell_time == 0.5
     assert wp1.label == "Pick Station"
     print(f"  ✓ Waypoint created: {wp1}")
     
-    # Test distance calculation
-    wp2 = Waypoint(100, 300, "PLACE", 0.5)
-    dist = wp1.distance_to(wp2)
+    # Test distance calculation using layout_state
+    wp2 = Waypoint("B", "PLACE", 0.5)
+    dist = wp1.distance_to(wp2, layout)
     assert np.isclose(dist, 100.0), f"Distance should be 100, got {dist}"
     print(f"  ✓ Distance calculation: {dist:.1f}mm")
 
@@ -45,10 +49,10 @@ def test_task_creation():
     assert len(task.waypoints) == 0
     print(f"  ✓ Empty task created")
     
-    # Add waypoints
-    task.add_waypoint(Waypoint(0, 0, "PICK", 0.5, "Start"))
-    task.add_waypoint(Waypoint(100, 0, "MOVE", 0.0, "Move"))
-    task.add_waypoint(Waypoint(100, 100, "PLACE", 0.5, "End"))
+    # Add waypoints referencing placeholder IDs
+    task.add_waypoint(Waypoint("A", "PICK", 0.5, "Start"))
+    task.add_waypoint(Waypoint("B", "MOVE", 0.0, "Move"))
+    task.add_waypoint(Waypoint("C", "PLACE", 0.5, "End"))
     
     assert len(task.waypoints) == 3
     print(f"  ✓ 3 waypoints added")
@@ -71,24 +75,24 @@ def test_task_editing():
     print("="*70)
     
     task = Task("Editable Task")
-    task.add_waypoint(Waypoint(0, 0, "PICK", 0.5, "A"))
-    task.add_waypoint(Waypoint(100, 100, "PLACE", 0.5, "B"))
+    task.add_waypoint(Waypoint("A", "PICK", 0.5, "A"))
+    task.add_waypoint(Waypoint("B", "PLACE", 0.5, "B"))
     assert len(task.waypoints) == 2
     print(f"  ✓ 2 waypoints added")
     
     # Update waypoint
-    task.update_waypoint(0, 50, 50, 0.8, "A Modified")
+    task.update_waypoint(0, target_id="Z", dwell_time=0.8, label="A Modified")
     wp = task.waypoints[0]
-    assert wp.x == 50.0 and wp.y == 50.0 and wp.dwell_time == 0.8
-    print(f"  ✓ Waypoint updated: ({wp.x}, {wp.y}), dwell={wp.dwell_time}s")
+    assert wp.target_id == "Z" and wp.dwell_time == 0.8
+    print(f"  ✓ Waypoint updated: target={wp.target_id}, dwell={wp.dwell_time}s")
     
     # Remove waypoint
     task.remove_waypoint(1)
     assert len(task.waypoints) == 1
     print(f"  ✓ Waypoint removed, {len(task.waypoints)} remaining")
     
-    # Insert waypoint
-    task.add_waypoint(Waypoint(200, 200, "PLACE", 0.3, "C"))
+    # Insert waypoint using a new target id
+    task.add_waypoint(Waypoint("C", "PLACE", 0.3, "C"))
     assert len(task.waypoints) == 2
     print(f"  ✓ Waypoint inserted: 2 total")
 
@@ -100,8 +104,8 @@ def test_task_cycling():
     print("="*70)
     
     task = Task("Loop Task")
-    task.add_waypoint(Waypoint(0, 0, "PICK", 0.5, "A"))
-    task.add_waypoint(Waypoint(100, 0, "PLACE", 0.5, "B"))
+    task.add_waypoint(Waypoint("A", "PICK", 0.5, "A"))
+    task.add_waypoint(Waypoint("B", "PLACE", 0.5, "B"))
     task.is_looping = True
     
     # Traverse full cycle
@@ -129,13 +133,19 @@ def test_task_metrics():
     print("="*70)
     
     task = Task("Metrics Task")
-    task.add_waypoint(Waypoint(0, 0, "PICK", 1.0, "A"))
-    task.add_waypoint(Waypoint(100, 0, "MOVE", 0.5, "B"))
-    task.add_waypoint(Waypoint(100, 100, "PLACE", 1.0, "C"))
+    task.add_waypoint(Waypoint("A", "PICK", 1.0, "A"))
+    task.add_waypoint(Waypoint("B", "MOVE", 0.5, "B"))
+    task.add_waypoint(Waypoint("C", "PLACE", 1.0, "C"))
     
-    # Distance
-    dist = task.get_cycle_distance()
+    # Distance (use simple artificial layout for verification)
+    layout = {
+        "A": {"x": 0.0, "y": 0.0},
+        "B": {"x": 100.0, "y": 0.0},
+        "C": {"x": 100.0, "y": 100.0},
+    }
+    dist = task.get_cycle_distance(layout)
     expected_dist = 100.0 + 100.0 + np.sqrt(100**2 + 100**2)  # A->B + B->C + C->A
+    assert np.isclose(dist, expected_dist)
     print(f"  ✓ Cycle distance: {dist:.1f}mm")
     
     # Dwell time
@@ -156,8 +166,9 @@ def test_motion_profile():
     
     profile = MotionProfile(task, max_speed=2.0)
     
-    # Estimate cycle time
-    cycle_time = profile.estimate_cycle_time(200.0)  # 200mm reach
+    # Estimate cycle time (needs layout_state)
+    layout = {"A": {"x": 0.0, "y": 0.0}, "B": {"x": 200.0, "y": 0.0}}
+    cycle_time = profile.estimate_cycle_time(200.0, layout_state=layout)  # 200mm reach
     print(f"  ✓ Estimated cycle time: {cycle_time:.2f}s")
     
     # Calculate throughput
@@ -181,10 +192,16 @@ def test_task_templates():
     assert len(templates) >= 4, f"Expected at least 4 templates, got {len(templates)}"
     print(f"  ✓ Available templates: {', '.join(templates)}")
     
-    # Instantiate each template
+    # Instantiate each template using a fake layout that contains at least one
+    # element of each required type.  The actual ids don't matter.
+    fake_layout = {
+        "worktable_1": {"type": "WORKTABLE", "x": 0.0, "y": 0.0},
+        "conveyor_1": {"type": "CONVEYOR", "x": 100.0, "y": 0.0},
+        "cnc_1": {"type": "CNC", "x": 200.0, "y": 0.0},
+    }
     for template_name in templates:
         template = TASK_TEMPLATES[template_name]
-        task = template.instantiate()
+        task = template.instantiate(fake_layout, robot_base=(0, 0))
         assert task.name == template.name
         assert len(task.waypoints) == len(template.waypoints)
         print(f"  ✓ {task.name}: {len(task.waypoints)} waypoints")
@@ -198,8 +215,12 @@ def test_task_engine():
     
     engine = TaskEngine()
     
-    # Load a template
-    task = engine.load_template("pick_and_place")
+    # Load a template with a fake layout so it can resolve element ids
+    fake_layout = {
+        "worktable_1": {"type": "WORKTABLE", "x": 0.0, "y": 0.0},
+        "conveyor_1": {"type": "CONVEYOR", "x": 100.0, "y": 0.0},
+    }
+    task = engine.load_template("pick_and_place", layout_state=fake_layout, robot_base=(0, 0))
     assert task is not None
     assert engine.current_task == task
     print(f"  ✓ Loaded template: {task.name}")
@@ -230,7 +251,7 @@ def test_machine_tending_template():
     print("="*70)
     
     template = TASK_TEMPLATES["machine_tending"]
-    task = template.instantiate()
+    task = template.instantiate(fake_layout, robot_base=(0,0))
     
     assert len(task.waypoints) == 4, "Machine tending should have 4 waypoints"
     
@@ -251,16 +272,16 @@ def test_machine_tending_template():
 
 
 def test_custom_task_creation():
-    """TEST 10: Custom Task Creation"""
+    """TEST 10: Custom Task Creation (layout-aware)"""
     print("\n" + "="*70)
     print("TEST 10: CUSTOM TASK CREATION")
     print("="*70)
     
     waypoints_data = [
-        (-300, 200, "PICK", 0.5, "Pick from A"),
-        (0, 0, "MOVE", 0.2, "Transport"),
-        (300, 200, "PLACE", 0.5, "Place at B"),
-        (0, 0, "MOVE", 0.2, "Return"),
+        ("worktable_1", "PICK", 0.5, "Pick from A", (0, 0)),
+        ("conveyor_1", "MOVE", 0.2, "Transport", (0, 0)),
+        ("conveyor_1", "PLACE", 0.5, "Place at B", (0, 0)),
+        ("worktable_1", "MOVE", 0.2, "Return", (0, 0)),
     ]
     
     task = create_custom_task("Custom Assembly", waypoints_data)
@@ -269,10 +290,10 @@ def test_custom_task_creation():
     assert len(task.waypoints) == 4
     
     # Verify waypoints
-    for i, (x, y, action, dwell, label) in enumerate(waypoints_data):
+    for i, (tid, action, dwell, label, offset) in enumerate(waypoints_data):
         wp = task.waypoints[i]
-        assert wp.x == x and wp.y == y and wp.action == action
-        assert wp.dwell_time == dwell and wp.label == label
+        assert wp.target_id == tid and wp.action == action
+        assert wp.dwell_time == dwell and wp.label == label and wp.offset == offset
     
     print(f"  ✓ Custom task created: {task.name}")
     print(f"  ✓ {len(task.waypoints)} waypoints verified")

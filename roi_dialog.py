@@ -9,6 +9,9 @@ from PyQt6.QtWidgets import (
 from PyQt6.QtCore import Qt
 from PyQt6.QtGui import QColor, QFont
 
+# bring in currency symbol for labels
+from roi_report import CURRENCY_SYMBOL
+
 # optional plotting support
 try:
     import matplotlib.pyplot as plt
@@ -91,7 +94,7 @@ class ROIConfigDialog(QDialog):
         wage_spin.setRange(5, 100)
         wage_spin.setValue(self._roi_engine.assumptions.labor_hourly_wage)
         wage_spin.setSingleStep(1)
-        wage_spin.setSuffix(" $/hour")
+        wage_spin.setSuffix(" ₹/hour")
         self._spinboxes['labor_hourly_wage'] = wage_spin
         group1_layout.addRow("Hourly Wage:", wage_spin)
         
@@ -114,7 +117,7 @@ class ROIConfigDialog(QDialog):
         purchase_spin.setRange(10000, 150000)
         purchase_spin.setValue(self._roi_engine.assumptions.robot_purchase_price)
         purchase_spin.setSingleStep(1000)
-        purchase_spin.setSuffix(" $")
+        purchase_spin.setSuffix(f" {CURRENCY_SYMBOL}")
         self._spinboxes['robot_purchase_price'] = purchase_spin
         group2_layout.addRow("Robot Price:", purchase_spin)
         
@@ -122,7 +125,7 @@ class ROIConfigDialog(QDialog):
         install_spin.setRange(0, 50000)
         install_spin.setValue(self._roi_engine.assumptions.robot_installation_cost)
         install_spin.setSingleStep(500)
-        install_spin.setSuffix(" $")
+        install_spin.setSuffix(f" {CURRENCY_SYMBOL}")
         self._spinboxes['robot_installation_cost'] = install_spin
         group2_layout.addRow("Installation Cost:", install_spin)
         
@@ -137,7 +140,7 @@ class ROIConfigDialog(QDialog):
         maint_spin.setRange(500, 10000)
         maint_spin.setValue(self._roi_engine.assumptions.robot_annual_maintenance)
         maint_spin.setSingleStep(100)
-        maint_spin.setSuffix(" $/year")
+        maint_spin.setSuffix(f" {CURRENCY_SYMBOL}/year")
         self._spinboxes['robot_annual_maintenance'] = maint_spin
         group3_layout.addRow("Maintenance:", maint_spin)
         
@@ -145,7 +148,7 @@ class ROIConfigDialog(QDialog):
         elec_spin.setRange(500, 10000)
         elec_spin.setValue(self._roi_engine.assumptions.robot_annual_electricity)
         elec_spin.setSingleStep(100)
-        elec_spin.setSuffix(" $/year")
+        elec_spin.setSuffix(f" {CURRENCY_SYMBOL}/year")
         self._spinboxes['robot_annual_electricity'] = elec_spin
         group3_layout.addRow("Electricity:", elec_spin)
         
@@ -213,7 +216,7 @@ class ROIConfigDialog(QDialog):
         self._scenario_table = QTableWidget()
         self._scenario_table.setColumnCount(5)
         self._scenario_table.setHorizontalHeaderLabels([
-            "Scenario", "Payback (months)", "5-Yr Savings ($)", "ROI (%)", "Recommendation"
+            "Scenario", "Payback (months)", f"5-Yr Savings ({CURRENCY_SYMBOL})", "ROI (%)", "Recommendation"
         ])
         self._scenario_table.horizontalHeader().setStretchLastSection(True)
         
@@ -279,7 +282,7 @@ class ROIConfigDialog(QDialog):
             self._scenario_table.setItem(row, 1, item)
             
             # 5-year savings
-            item = QTableWidgetItem(f"${result.five_year_net_savings:,.0f}")
+            item = QTableWidgetItem(f"{CURRENCY_SYMBOL}{result.five_year_net_savings:,.0f}")
             self._scenario_table.setItem(row, 2, item)
             
             # ROI %
@@ -395,8 +398,8 @@ class ScenarioComparerWidget(QWidget):
             payback_str = f"{result.payback_months:.1f}" if result.payback_months != float('inf') else "—"
             self._table.setItem(row, 1, QTableWidgetItem(payback_str))
             
-            self._table.setItem(row, 2, QTableWidgetItem(f"${result.annual_savings:,.0f}"))
-            self._table.setItem(row, 3, QTableWidgetItem(f"${result.five_year_net_savings:,.0f}"))
+            self._table.setItem(row, 2, QTableWidgetItem(f"{CURRENCY_SYMBOL}{result.annual_savings:,.0f}"))
+            self._table.setItem(row, 3, QTableWidgetItem(f"{CURRENCY_SYMBOL}{result.five_year_net_savings:,.0f}"))
             self._table.setItem(row, 4, QTableWidgetItem(f"{result.five_year_roi_percentage:.1f}%"))
             
             rec_item = QTableWidgetItem(result.feasibility.value)

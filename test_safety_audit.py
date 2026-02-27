@@ -207,8 +207,13 @@ safety5 = SafetyManager()
 
 # Load a task
 task_engine = TaskEngine()
-task = task_engine.load_template('pick_and_place')
-robot5.load_task_mode(task)
+# simple layout for template binding
+fake_layout = {
+    "worktable_1": {"type": "WORKTABLE", "x": 0.0, "y": 0.0},
+    "conveyor_1": {"type": "CONVEYOR", "x": 100.0, "y": 0.0},
+}
+task = task_engine.load_template('pick_and_place', layout_state=fake_layout, robot_base=(0,0))
+robot5.load_task_mode(task, fake_layout)
 
 # Simulate normal operation (100% speed)
 robot_positions = robot5.forward_kinematics()
@@ -331,8 +336,11 @@ print("="*70)
 robot9 = Robot(dof_count=2, link_lengths=[250, 250])
 safety9 = SafetyManager()
 task_engine9 = TaskEngine()
-task9 = task_engine9.load_template('pick_and_place')
-robot9.load_task_mode(task9)
+# reuse simple layout from earlier
+fake_layout = {"worktable_1": {"type":"WORKTABLE","x":0.0,"y":0.0},
+               "conveyor_1": {"type":"CONVEYOR","x":100.0,"y":0.0}}
+task9 = task_engine9.load_template('pick_and_place', layout_state=fake_layout, robot_base=(0,0))
+robot9.load_task_mode(task9, fake_layout)
 
 normal_cycles = 0
 reduced_cycles = 0

@@ -84,8 +84,12 @@ class Robot:
         self.carrying_part = False
         self._state_before_pause: str | None = None
         self.on_unit_completed: callable | None = None
+        # callback for unreachable target
+        self.on_unreachable: callable | None = None
         self._cycle_start_time = 0.0
         self._last_cycle_time = 0.0
+        # latest layout state (element_id -> info)
+        self.layout_state: dict = {}
         
         # Backward compatibility: expose as theta1, theta2 if 2-DOF
         if self.dof_count == 2:
@@ -345,6 +349,24 @@ class Robot:
         
         return positions
 
+    def is_reachable(self, x: float, y: float) -> bool:
+        """Return ``True`` if the point (x,y) lies within the robot's reachable envelope.
+
+        This uses a simple circular envelope based on the sum of link lengths and
+        the minimum reach (difference between first link and the rest).  It does
+        **not** run the inverse kinematics solver so it can be used for quick
+        validation before attempting motion.
+        """
+        dx = x - self.base_x
+        dy = y - self.base_y
+        d = np.hypot(dx, dy)
+        max_reach = sum(self.link_lengths)
+        if self.dof_count >= 2:
+            min_reach = abs(self.link_lengths[0] - sum(self.link_lengths[1:]))
+        else:
+            min_reach = 0.0
+        return (min_reach <= d <= max_reach)
+
     def start_mission(self, task_queue: list[tuple[float, float]]) -> None:
         """Assign queue, reset index, set state MOVING, set first IK target."""
         self.task_queue = list(task_queue)
@@ -463,36 +485,70 @@ class Robot:
 # TASK-BASED MOTION (Integration with task.py)
 # ============================================================================
 
-    def load_task_mode(self, task: 'Task') -> None:
+    def load_task_mode(self, task: 'Task', layout_state: dict | None = None) -> None:
         """
         Load a task for execution (from task.py Task object).
-        
-        Converts task waypoints to a mission queue.
+
+        ``layout_state`` should be passed if waypoints reference layout elements.
+        The method will validate identifiers and prepare the robot to resolve
+        positions dynamically during execution.
         """
         if not hasattr(task, 'waypoints') or not task.waypoints:
             self.state = "IDLE"
             return
-        
-        # Convert waypoints to simple (x, y) tuples for backward compat with mission system
-        self.task_queue = [(wp.x, wp.y) for wp in task.waypoints]
+
+        # Validate referenced ids against provided layout
+        if layout_state is not None:
+            for wp in task.waypoints:
+                if wp.target_id and wp.target_id not in layout_state:
+                    raise ValueError(f"Task references {wp.target_id} but it is missing from layout.")
+            # keep a live reference
+            self.layout_state = layout_state
+
         self.current_task_index = 0
         self.carrying_part = False
         self._cycle_start_time = 0.0
-        
+
         # Store reference to task for later use
         self._current_task = task
         self._task_dwell_times = [wp.dwell_time for wp in task.waypoints]
         self._task_actions = [wp.action for wp in task.waypoints]
-        
-        # Start mission
+
+        # Start mission by resolving first waypoint
         self.state = "MOVING"
-        if self.task_queue:
-            tx, ty = self.task_queue[0]
-            result = self.calculate_ik(tx, ty)
-            if isinstance(result, tuple):
-                self.target_theta1, self.target_theta2 = result
-            else:
-                self.target_joint_angles = result
+        self._set_target_from_waypoint(0)
+
+    def _set_target_from_waypoint(self, index: int) -> None:
+        """Helper: resolve the n'th waypoint to coordinates and set IK target.
+
+        If the waypoint is outside the reachable workspace the robot will
+        transition to ``UNREACHABLE_TARGET`` and the optional ``on_unreachable``
+        callback will be invoked.
+        """
+        if not self._current_task or index < 0 or index >= len(self._current_task.waypoints):
+            return
+        wp = self._current_task.waypoints[index]
+        try:
+            tx, ty = wp.resolve_position(self.layout_state)
+        except Exception as e:
+            # propagate missing layout element or other resolution error
+            self.state = "UNREACHABLE_TARGET"
+            if callable(self.on_unreachable):
+                self.on_unreachable(str(e))
+            return
+        # check reachability
+        if not self.is_reachable(tx, ty):
+            self.state = "UNREACHABLE_TARGET"
+            msg = f"Target {wp.target_id} is outside reachable workspace."
+            if callable(self.on_unreachable):
+                self.on_unreachable(msg)
+            return
+        # compute IK normally
+        result = self.calculate_ik(tx, ty)
+        if isinstance(result, tuple):
+            self.target_theta1, self.target_theta2 = result
+        else:
+            self.target_joint_angles = result
     
     def step_task_mode(self, dt: float) -> None:
         """
@@ -516,8 +572,11 @@ class Robot:
         if self.state in ("MOVING", "DWELLING"):
             self._cycle_start_time += dt
         
-        # MOVING: step toward target
+        # MOVING: step toward target.  recompute IK each tick so that if the
+        # layout element that defines the target moves, the arm follows it
         if self.state == "MOVING":
+            # refresh IK target based on possibly-changed layout position
+            self._set_target_from_waypoint(self.current_task_index)
             self._step_joints(dt)
             if self._at_target():
                 # Use task-specific dwell time if available

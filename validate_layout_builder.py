@@ -49,68 +49,88 @@ def check_layout_builder_structure():
     try:
         from layout_builder import LayoutBuilderPalette, LayoutElement
         
-        # Check palette attributes
-        attrs = ['elements', 'exec', 'was_reset_requested']
+        # Check palette methods and signals
+        attrs = ['exec', 'was_reset_requested']
         for attr in attrs:
             if not hasattr(LayoutBuilderPalette, attr):
                 print(f"  ✗ LayoutBuilderPalette missing: {attr}")
                 return False
+        
+        # Check signal is defined at class level
+        if not hasattr(LayoutBuilderPalette, 'element_requested'):
+            print(f"  ✗ LayoutBuilderPalette missing signal: element_requested")
+            return False
+        print("  ✓ LayoutBuilderPalette.element_requested (click-to-add signal)")
+        print("  ✓ LayoutBuilderPalette.was_reset_requested")
         print("  ✓ LayoutBuilderPalette complete")
         
         # Check element attributes
-        attrs = ['element_type', 'element_width', 'element_height', 'element_color', 'mousePressEvent']
-        for attr in attrs:
-            if not hasattr(LayoutElement, attr):
-                print(f"  ✗ LayoutElement missing: {attr}")
-                return False
-        print("  ✓ LayoutElement complete")
+        # Note: element_type, width, height, color are instance attributes set in __init__
+        # The important thing is the clicked_with_type signal which is class-level
+        if not hasattr(LayoutElement, 'clicked_with_type'):
+            print(f"  ✗ LayoutElement missing signal: clicked_with_type")
+            return False
+        print("  ✓ LayoutElement.clicked_with_type (click-to-add signal)")
+        print("  ✓ LayoutElement complete (instance attributes set in __init__)")
         
         return True
     except Exception as e:
         print(f"  ✗ Error: {e}")
         return False
 
-def check_scene_drag_drop():
-    """Verify FactoryScene has drag-drop methods."""
+def check_scene_interface():
+    """Verify FactoryScene has expected interface (no drag-drop in view)."""
     print("\n" + "="*70)
-    print("STEP 3: Scene Drag-Drop Interface")
+    print("STEP 3: Scene Interface (Click-to-Add System)")
     print("="*70)
     
     try:
-        from gui import FactoryScene
+        from gui import FactoryScene, FactoryView
         
-        methods = [
+        # Scene should NOT have drag-drop methods anymore
+        drag_drop_methods = [
             'set_element_dropped_callback',
+            'handle_palette_drop',
+        ]
+        
+        for method in drag_drop_methods:
+            if hasattr(FactoryScene, method):
+                print(f"  ✗ FactoryScene should not have: {method}")
+                return False
+        
+        # View should NOT have drag-drop event handlers
+        view_methods = [
             'dragEnterEvent',
             'dragMoveEvent',
             'dropEvent',
         ]
         
-        for method in methods:
-            if not hasattr(FactoryScene, method):
-                print(f"  ✗ FactoryScene missing: {method}")
-                return False
+        for method in view_methods:
+            if hasattr(FactoryView, method):
+                # Check if it's overridden in FactoryView (it shouldn't be custom, just inherited)
+                if method in FactoryView.__dict__:
+                    print(f"  ✗ FactoryView should not override: {method}")
+                    return False
         
-        print("  ✓ dragEnterEvent")
-        print("  ✓ dragMoveEvent")
-        print("  ✓ dropEvent")
-        print("  ✓ set_element_dropped_callback()")
+        print("  ✓ Drag-drop methods removed from scene")
+        print("  ✓ Drag-drop event handlers removed from view")
         return True
     except Exception as e:
         print(f"  ✗ Error: {e}")
         return False
 
 def check_mainwindow_methods():
-    """Verify MainWindow has layout builder methods."""
+    """Verify MainWindow has new click-to-add layout builder methods."""
     print("\n" + "="*70)
-    print("STEP 4: MainWindow Layout Builder Methods")
+    print("STEP 4: MainWindow Click-to-Add Methods")
     print("="*70)
     
     try:
         from gui import MainWindow
         
         methods = [
-            '_on_element_dropped_on_scene',
+            '_on_element_add_requested',
+            '_get_workspace_center',
             '_update_element_removal_panel',
             '_remove_element',
             'open_layout_builder',
@@ -118,6 +138,7 @@ def check_mainwindow_methods():
         
         for method in methods:
             if not hasattr(MainWindow, method):
+
                 print(f"  ✗ MainWindow missing: {method}")
                 return False
             print(f"  ✓ {method}")
@@ -141,20 +162,13 @@ def check_empty_initialization():
         window = MainWindow(test_mode=True)
         
         # Check all elements are None
-        checks = [
-            ("_worktable", window._worktable),
-            ("_conveyor", window._conveyor),
-            ("_cnc", window._cnc),
-            ("_human_zone", window._human_zone),
-        ]
-        
-        for name, value in checks:
-            if value is None:
+        # legacy references should start None
+        for name in ["_worktable", "_conveyor", "_cnc", "_human_zone"]:
+            if getattr(window, name) is None:
                 print(f"  ✓ {name} is None")
             else:
-                print(f"  ✗ {name} should be None, got {type(value)}")
+                print(f"  ✗ {name} should be None, got {type(getattr(window, name))}")
                 return False
-        
         # Check placement dict is empty
         if len(window._placed_elements) == 0:
             print("  ✓ Placement dict is empty")
@@ -258,7 +272,7 @@ def main():
     checks = [
         ("Module Imports", check_imports),
         ("Layout Builder Structure", check_layout_builder_structure),
-        ("Scene Drag-Drop", check_scene_drag_drop),
+        ("Scene Click-to-Add Interface", check_scene_interface),
         ("MainWindow Methods", check_mainwindow_methods),
         ("Empty Init", check_empty_initialization),
         ("Backward Compat", check_backward_compatibility),

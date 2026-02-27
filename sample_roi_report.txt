@@ -2,7 +2,7 @@
                            COBOT FEASIBILITY ANALYSIS - EXECUTIVE SUMMARY                           
 ====================================================================================================
 
-Analysis Date: February 24, 2026
+Analysis Date: February 27, 2026
 
 
 📊 FEASIBILITY RATING
@@ -10,16 +10,16 @@ Analysis Date: February 24, 2026
 
 ✅ INVESTMENT RECOMMENDED WITH HIGH CONFIDENCE
    • Payback period only 5.7 months
-   • Save $479,200 over 5 years
+   • Save ₹479,200 over 5 years
    • 958% ROI
-   • Cost reduction: $0.06/part (89.9%)
+   • Cost reduction: ₹0.06/part (89.9%)
 
 
 💰 KEY FINANCIAL METRICS
 ----------------------------------------------------------------------------------------------------
-  Annual Manual Labor Cost.......................... 119340.00 $
-  Annual Robot Operating Cost....................... 13500.00 $
-  Annual Net Savings................................ 105840.00 $
+  Annual Manual Labor Cost.......................... 119340.00 ₹
+  Annual Robot Operating Cost....................... 13500.00 ₹
+  Annual Net Savings................................ 105840.00 ₹
   Annual Savings %.................................. 88.7 %
 
 
@@ -31,18 +31,18 @@ Analysis Date: February 24, 2026
 
 📈 LONG-TERM RETURN ON INVESTMENT (5-YEAR HORIZON)
 ----------------------------------------------------------------------------------------------------
-  5-Year Total Investment........................... 50000 $
-  5-Year Total Savings.............................. 529200 $
-  5-Year Net Savings................................ 479200 $
+  5-Year Total Investment........................... 50000 ₹
+  5-Year Total Savings.............................. 529200 ₹
+  5-Year Net Savings................................ 479200 ₹
   5-Year ROI %...................................... 958.4 %
-  NPV @ 10% Discount................................ 351217 $
+  NPV @ 10% Discount................................ 351217 ₹
 
 
 🏭 PER-UNIT ECONOMICS
 ----------------------------------------------------------------------------------------------------
-  Manual Cost per Part.............................. 0.07 $
-  Robot Cost per Part............................... 0.01 $
-  Savings per Part.................................. 0.06 $
+  Manual Cost per Part.............................. 0.07 ₹
+  Robot Cost per Part............................... 0.01 ₹
+  Savings per Part.................................. 0.06 ₹
   Cost Improvement %................................ 89.9 %
 
 
@@ -56,11 +56,11 @@ Analysis Date: February 24, 2026
 
 ⚙️  KEY ASSUMPTIONS
 ----------------------------------------------------------------------------------------------------
-  Labor Hourly Wage................................. 25.00 $
+  Labor Hourly Wage................................. 25.00 ₹
   Labor Burden Rate................................. 35.0 %
-  Robot Purchase Price.............................. 45000 $
-  Robot Installation Cost........................... 5000 $
-  Annual Maintenance................................ 2000 $
+  Robot Purchase Price.............................. 45000 ₹
+  Robot Installation Cost........................... 5000 ₹
+  Annual Maintenance................................ 2000 ₹
   Working Days/Year................................. 260 days
   Safety Slowdown Factor............................ 1.00 
 

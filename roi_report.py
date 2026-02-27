@@ -13,6 +13,9 @@ except ImportError:
     plt = None
     PdfPages = None
 
+# currency symbol used throughout the reports (changeable in one place)
+CURRENCY_SYMBOL = "₹"  # Indian rupee symbol
+
 
 class FeasibilityReport:
     """Generate text and structured reports for ROI analysis"""
@@ -96,11 +99,11 @@ class ROIReportGenerator:
         lines = []
         
         lines.append(report.add_metric("Annual Manual Labor Cost", 
-                                      roi_result.annual_manual_labor_cost, "$", ".2f"))
+                                      roi_result.annual_manual_labor_cost, CURRENCY_SYMBOL, ".2f"))
         lines.append(report.add_metric("Annual Robot Operating Cost", 
-                                      roi_result.annual_robot_total_cost, "$", ".2f"))
+                                      roi_result.annual_robot_total_cost, CURRENCY_SYMBOL, ".2f"))
         lines.append(report.add_metric("Annual Net Savings", 
-                                      roi_result.annual_savings, "$", ".2f"))
+                                      roi_result.annual_savings, CURRENCY_SYMBOL, ".2f"))
         lines.append(report.add_metric("Annual Savings %", 
                                       roi_result.annual_savings_percentage, "%", ".1f"))
         
@@ -130,15 +133,15 @@ class ROIReportGenerator:
         lines = []
         
         lines.append(report.add_metric("5-Year Total Investment", 
-                                      45000.0 + 5000.0, "$", ".0f"))
+                                      45000.0 + 5000.0, CURRENCY_SYMBOL, ".0f"))
         lines.append(report.add_metric("5-Year Total Savings", 
-                                      roi_result.annual_savings * 5, "$", ".0f"))
+                                      roi_result.annual_savings * 5, CURRENCY_SYMBOL, ".0f"))
         lines.append(report.add_metric("5-Year Net Savings", 
-                                      roi_result.five_year_net_savings, "$", ".0f"))
+                                      roi_result.five_year_net_savings, CURRENCY_SYMBOL, ".0f"))
         lines.append(report.add_metric("5-Year ROI %", 
                                       roi_result.five_year_roi_percentage, "%", ".1f"))
         lines.append(report.add_metric("NPV @ 10% Discount", 
-                                      roi_result.npv_five_year, "$", ".0f"))
+                                      roi_result.npv_five_year, CURRENCY_SYMBOL, ".0f"))
         
         return "\n".join(lines)
     
@@ -149,11 +152,11 @@ class ROIReportGenerator:
         lines = []
         
         lines.append(report.add_metric("Manual Cost per Part", 
-                                      roi_result.cost_per_part_manual, "$", ".2f"))
+                                      roi_result.cost_per_part_manual, CURRENCY_SYMBOL, ".2f"))
         lines.append(report.add_metric("Robot Cost per Part", 
-                                      roi_result.cost_per_part_robot, "$", ".2f"))
+                                      roi_result.cost_per_part_robot, CURRENCY_SYMBOL, ".2f"))
         lines.append(report.add_metric("Savings per Part", 
-                                      roi_result.cost_savings_per_part, "$", ".2f"))
+                                      roi_result.cost_savings_per_part, CURRENCY_SYMBOL, ".2f"))
         lines.append(report.add_metric("Cost Improvement %", 
                                       roi_result.cost_improvement_percentage, "%", ".1f"))
         
@@ -199,7 +202,7 @@ class ROIReportGenerator:
             feasibility_str = result.feasibility.value
             
             row = (f"{scenario_name:<25} {payback_str:<15} "
-                  f"${result.five_year_net_savings:>15,.0f}    {result.five_year_roi_percentage:>8.1f}%   "
+                  f"{CURRENCY_SYMBOL}{result.five_year_net_savings:>15,.0f}    {result.five_year_roi_percentage:>8.1f}%   "
                   f"{feasibility_str:<25}")
             lines.append(row)
         
@@ -227,8 +230,8 @@ class ROIReportGenerator:
 
         # 5-year savings bar chart
         ax2.bar(names, savings, color='lightgreen')
-        ax2.set_title('5-Year Net Savings ($)')
-        ax2.set_ylabel('USD')
+        ax2.set_title(f'5-Year Net Savings ({CURRENCY_SYMBOL})')
+        ax2.set_ylabel('INR')
         ax2.set_xticklabels(names, rotation=45, horizontalalignment='right')
 
         fig.tight_layout()
@@ -299,15 +302,15 @@ class ROIReportGenerator:
         lines.append("-" * 100)
         report = FeasibilityReport()
         lines.append(report.add_metric("Labor Hourly Wage", 
-                                      assumptions.labor_hourly_wage, "$", ".2f"))
+                                      assumptions.labor_hourly_wage, CURRENCY_SYMBOL, ".2f"))
         lines.append(report.add_metric("Labor Burden Rate", 
                                       assumptions.labor_burden_rate * 100, "%", ".1f"))
         lines.append(report.add_metric("Robot Purchase Price", 
-                                      assumptions.robot_purchase_price, "$", ".0f"))
+                                      assumptions.robot_purchase_price, CURRENCY_SYMBOL, ".0f"))
         lines.append(report.add_metric("Robot Installation Cost", 
-                                      assumptions.robot_installation_cost, "$", ".0f"))
+                                      assumptions.robot_installation_cost, CURRENCY_SYMBOL, ".0f"))
         lines.append(report.add_metric("Annual Maintenance", 
-                                      assumptions.robot_annual_maintenance, "$", ".0f"))
+                                      assumptions.robot_annual_maintenance, CURRENCY_SYMBOL, ".0f"))
         lines.append(report.add_metric("Working Days/Year", 
                                       assumptions.working_days_per_year, "days", ".0f"))
         lines.append(report.add_metric("Safety Slowdown Factor", 
