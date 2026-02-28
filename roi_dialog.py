@@ -189,6 +189,43 @@ class ROIConfigDialog(QDialog):
         
         group5.setLayout(group5_layout)
         layout.addWidget(group5, 4, 0, 1, 2)
+
+        # DOF & performance assumptions
+        group6 = QGroupBox("DOF & Performance")
+        group6_layout = QFormLayout()
+
+        dof_spin = QSpinBox()
+        dof_spin.setRange(2, 6)
+        dof_spin.setValue(self._roi_engine.assumptions.robot_dof)
+        self._spinboxes['robot_dof'] = dof_spin
+        group6_layout.addRow("Robot DOF (2-6):", dof_spin)
+
+        markup_spin = QDoubleSpinBox()
+        markup_spin.setRange(0.0, 0.50)
+        markup_spin.setSingleStep(0.01)
+        markup_spin.setValue(self._roi_engine.assumptions.dof_cost_markup_per_extra)
+        markup_spin.setSuffix(" fractional")
+        self._spinboxes['dof_cost_markup_per_extra'] = markup_spin
+        group6_layout.addRow("Cost markup per extra DOF:", markup_spin)
+
+        cycle_red_spin = QDoubleSpinBox()
+        cycle_red_spin.setRange(0.0, 0.2)
+        cycle_red_spin.setSingleStep(0.01)
+        cycle_red_spin.setValue(self._roi_engine.assumptions.dof_cycle_reduction_per_extra)
+        cycle_red_spin.setSuffix(" fractional")
+        self._spinboxes['dof_cycle_reduction_per_extra'] = cycle_red_spin
+        group6_layout.addRow("Cycle reduction per extra DOF:", cycle_red_spin)
+
+        cycle_cap_spin = QDoubleSpinBox()
+        cycle_cap_spin.setRange(0.0, 0.2)
+        cycle_cap_spin.setSingleStep(0.01)
+        cycle_cap_spin.setValue(self._roi_engine.assumptions.dof_cycle_reduction_cap)
+        cycle_cap_spin.setSuffix(" fractional")
+        self._spinboxes['dof_cycle_reduction_cap'] = cycle_cap_spin
+        group6_layout.addRow("Max total cycle reduction:", cycle_cap_spin)
+
+        group6.setLayout(group6_layout)
+        layout.addWidget(group6, 5, 0, 1, 2)
         
         # push remaining space to bottom using row stretch (grid doesn't have addStretch)
         layout.setRowStretch(5, 1)
@@ -238,6 +275,11 @@ class ROIConfigDialog(QDialog):
             self._roi_engine.assumptions.working_days_per_year = self._spinboxes['working_days_per_year'].value()
             self._roi_engine.assumptions.working_hours_per_day = self._spinboxes['working_hours_per_day'].value()
             self._roi_engine.assumptions.avg_safety_slowdown = self._spinboxes['avg_safety_slowdown'].value()
+            # DOF and DOF-related assumptions
+            self._roi_engine.assumptions.robot_dof = int(self._spinboxes['robot_dof'].value())
+            self._roi_engine.assumptions.dof_cost_markup_per_extra = float(self._spinboxes['dof_cost_markup_per_extra'].value())
+            self._roi_engine.assumptions.dof_cycle_reduction_per_extra = float(self._spinboxes['dof_cycle_reduction_per_extra'].value())
+            self._roi_engine.assumptions.dof_cycle_reduction_cap = float(self._spinboxes['dof_cycle_reduction_cap'].value())
             
             # Run analysis
             self._current_result = self._roi_engine.run_full_analysis(

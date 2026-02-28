@@ -606,12 +606,13 @@ class Robot:
             self.current_task_index += 1
             cycle_completed = False
             
-            if self.current_task_index >= len(self.task_queue):
+            # Check if we've completed all waypoints in current task
+            if self.current_task_index >= len(self._current_task.waypoints):
                 # Cycle complete - save timing
                 self._last_cycle_time = self._cycle_start_time
                 cycle_completed = True
                 
-                if hasattr(self, '_current_task') and self._current_task:
+                if self._current_task:
                     self._current_task.completed_cycles += 1
                     
                 if self.is_looping:
@@ -625,13 +626,8 @@ class Robot:
                 self._cycle_start_time = 0.0
             
             # Move to next waypoint (if not IDLE)
-            if self.state != "IDLE" and self.current_task_index < len(self.task_queue):
-                tx, ty = self.task_queue[self.current_task_index]
-                result = self.calculate_ik(tx, ty)
-                if isinstance(result, tuple):
-                    self.target_theta1, self.target_theta2 = result
-                else:
-                    self.target_joint_angles = result
+            if self.state != "IDLE" and self.current_task_index < len(self._current_task.waypoints):
+                self._set_target_from_waypoint(self.current_task_index)
                 self.state = "MOVING"
                 self.wait_timer = 0.0
             return

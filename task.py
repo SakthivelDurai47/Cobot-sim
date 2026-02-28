@@ -426,8 +426,6 @@ class TaskEngine:
             self.cycle_times.append(elapsed_seconds)
             self.current_task.completed_cycles += 1
             self.completed_tasks += 1
-            if callable(self.on_cycle_complete):
-                self.on_cycle_complete(self.current_task, elapsed_seconds)
     
     def get_avg_cycle_time(self) -> float:
         """Average cycle time (seconds)"""
